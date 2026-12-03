@@ -15,7 +15,7 @@ Do not edit what garrulous manages: `garrulous update`, run after upgrading garr
 ## Workflow
 
 1. See what exists: `garrulous list` (slides), `garrulous templates` (starting HTML, named after the layouts below by default), `preset/style.css`, `style.css`.
-2. `garrulous add <id> --template <name> [--after <id>]`, then replace all sample text in `slides/<id>.html`. Ids use lowercase letters, digits and hyphens. Reorder and delete with `garrulous move` / `remove`.
+2. `garrulous add <id> --template <name> [--after <id>]`, then replace all sample text in `slides/<id>.html`. Ids use lowercase letters, digits and hyphens. Reorder, rename and delete with `garrulous move` / `rename` / `remove`.
 3. `garrulous check` finds content past the slide edge, clipped or overlapping content, missing images, small text, undefined classes etc. Fix errors (exit code 1) and review warnings. When content does not fit, cut or split content before shrinking text.
 4. Look at the result: `garrulous export png --slides <id,...>` writes one image per slide to `dist/png/`; `garrulous export sheet` puts 12 slides in each image in `dist/sheet/`, to compare slides.
 5. Deliver: open `deck.html` in a browser (keys: F fullscreen, P window with speaker notes and next slide), or `garrulous export pdf` (`dist/<directory name>.pdf`) / `export jpeg` (`dist/jpeg/`; smaller than PNG for photos).

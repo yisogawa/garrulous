@@ -96,6 +96,13 @@ enum Command {
         )]
         before: Option<String>,
     },
+    #[command(about = "Rename a slide and its file, keeping its position")]
+    Rename {
+        #[arg(help = "Slide to rename (id or number)")]
+        id: String,
+        #[arg(help = "New id (lowercase letters, digits, hyphens)")]
+        new_id: String,
+    },
     #[command(about = "Remove a slide from deck.html and delete its file")]
     Remove {
         #[arg(help = "Slide to remove (id or number)")]
@@ -244,6 +251,7 @@ fn run(cli: Cli) -> anyhow::Result<Output> {
             };
             commands::move_slide(&project()?, &id, target)
         }
+        Command::Rename { id, new_id } => commands::rename_slide(&project()?, &id, &new_id),
         Command::Remove { id, keep_file } => commands::remove_slide(&project()?, &id, keep_file),
         Command::List => commands::list(&project()?),
         Command::Templates => commands::templates(&project()?),

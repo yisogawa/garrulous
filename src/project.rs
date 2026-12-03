@@ -292,6 +292,19 @@ pub fn insert_iframe(deck: &mut String, id: &str, after: Option<&Entry>) -> Resu
     place_entry(deck, &line, after.map_or(Placement::End, Placement::After))
 }
 
+pub fn rename_entries(deck: &mut String, src: &str, id: &str) -> Result<()> {
+    for entry in parse_entries(deck)?.iter().rev().filter(|e| e.src == src) {
+        let tag = deck[entry.start..entry.end]
+            .replacen(src, &format!("{SLIDES_DIR}/{id}.html"), 1)
+            .replace(
+                &format!("title=\"{}\"", entry.id()),
+                &format!("title=\"{id}\""),
+            );
+        deck.replace_range(entry.start..entry.end, &tag);
+    }
+    Ok(())
+}
+
 fn iframe_line(id: &str) -> String {
     format!(r#"<iframe src="{SLIDES_DIR}/{id}.html" title="{id}" loading="lazy"></iframe>"#)
 }
@@ -622,6 +635,20 @@ mod tests {
         let first = parse_entries(&deck).unwrap().remove(0);
         insert_iframe(&mut deck, "c", Some(&first)).unwrap();
         assert_eq!(ids(&deck), ["a", "c", "b"]);
+    }
+
+    #[test]
+    fn rename_keeps_position_and_custom_title() {
+        let mut deck = DECK.replace(
+            "<iframe src=\"slides/b.html\">",
+            "<iframe src=\"slides/b.html\" title=\"Own\">",
+        );
+        insert_iframe(&mut deck, "c", None).unwrap();
+        rename_entries(&mut deck, "slides/b.html", "z").unwrap();
+        rename_entries(&mut deck, "slides/c.html", "y").unwrap();
+        assert_eq!(ids(&deck), ["a", "z", "y"]);
+        assert!(deck.contains("<iframe src=\"slides/z.html\" title=\"Own\">"));
+        assert!(deck.contains(&iframe_line("y")));
     }
 
     #[test]

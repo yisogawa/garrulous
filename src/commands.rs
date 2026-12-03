@@ -377,6 +377,55 @@ pub fn move_slide(project: &Project, id: &str, target: Target) -> Result<Output>
     ))
 }
 
+pub fn rename_slide(project: &Project, id: &str, new_id: &str) -> Result<Output> {
+    validate_name("slide id", new_id)?;
+    let _lock = project.lock()?;
+    let mut deck = project.read_deck()?;
+    let entries = project::parse_entries(&deck)?;
+    let (index, entry) = project::resolve(&entries, id)?;
+    let old_id = entry.id();
+    let old_file = &entry.src;
+    let new_file = format!("{SLIDES_DIR}/{new_id}.html");
+    if entries.iter().any(|e| e.id() == new_id) {
+        return Err(usage(format!(
+            "id `{new_id}` is already in {DECK_FILE}; choose another id"
+        )));
+    }
+    if Path::new(old_file).parent() != Some(Path::new(SLIDES_DIR)) {
+        return Err(usage(format!("{old_file} is not in {SLIDES_DIR}/")));
+    }
+    let old_path = project.path(old_file);
+    let new_path = project.path(&new_file);
+    let moves_file = match (old_path.exists(), new_path.exists()) {
+        (true, true) => {
+            return Err(usage(format!(
+                "{new_file} already exists; choose another id"
+            )));
+        }
+        (false, false) => bail!("{old_file} does not exist\n  -> garrulous check --static"),
+        (old_exists, _) => old_exists,
+    };
+    project::rename_entries(&mut deck, old_file, new_id)?;
+    if moves_file {
+        rename_file(&old_path, &new_path)?;
+    }
+    if let Err(error) = project.write_deck(deck) {
+        if moves_file {
+            rename_file(&new_path, &old_path)?;
+        }
+        return Err(error);
+    }
+    Ok(Output::ok(
+        format!("renamed {old_id} to {new_id} (slide {})", index + 1),
+        json!({ "ok": true, "id": new_id, "old_id": old_id, "file": new_file, "index": index + 1 }),
+    ))
+}
+
+fn rename_file(from: &Path, to: &Path) -> Result<()> {
+    std::fs::rename(from, to)
+        .with_context(|| format!("cannot rename: {} to {}", shown(from), shown(to)))
+}
+
 pub fn remove_slide(project: &Project, id: &str, keep_file: bool) -> Result<Output> {
     let _lock = project.lock()?;
     let mut deck = project.read_deck()?;

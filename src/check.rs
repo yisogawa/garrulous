@@ -134,9 +134,9 @@ fn check_deck(project: &Project, entries: &[Entry], report: &mut Report) {
                 "slide-missing",
                 &at,
                 format!(
-                    "{} does not exist (-> restore the file, or garrulous remove {})",
+                    "{} does not exist (-> if renamed: garrulous rename {id} <new-id>, if deleted: garrulous remove {id})",
                     entry.src,
-                    entry.id()
+                    id = entry.id()
                 ),
             ),
         }
