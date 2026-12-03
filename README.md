@@ -13,7 +13,7 @@ A CLI that lets AI agents build HTML slides. View the slides in a browser and pr
 
 ## Requirements
 
-- Linux, macOS or Windows (macOS is untested)
+- Linux, macOS or Windows
 - Browser used by the CLI: Google Chrome, Microsoft Edge or Chromium, version 125 or later. If it is not found automatically, set the environment variable `GARRULOUS_CHROME` to the path of the executable.
 - Browser for viewing: Chrome 125 or later, Edge 125 or later, Firefox 128 or later, or Safari 18 or later
 - An AI agent of your choice

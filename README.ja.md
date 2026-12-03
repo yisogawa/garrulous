@@ -13,7 +13,7 @@ AI に HTML スライドを作らせるための CLI です。作成したスラ
 
 ## 必要な物
 
-- Linux / macOS / Windows のいずれか（macOS は動作未確認）
+- Linux / macOS / Windows のいずれか
 - CLI が使うブラウザ: Google Chrome / Microsoft Edge / Chromium のいずれか（バージョン 125 以降）。自動で見つからなければ、環境変数 `GARRULOUS_CHROME` に実行ファイルのパスを指定します。
 - 閲覧用のブラウザ: Chrome 125 以降 / Edge 125 以降 / Firefox 128 以降 / Safari 18 以降 のいずれか
 - お好みの AI エージェント
