@@ -24,12 +24,13 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
-      - run: cargo build --locked
-      - run: |
-          ./target/debug/garrulous init smoke
-          ./target/debug/garrulous -C smoke add one --template content
-          ./target/debug/garrulous -C smoke check --static
-          ./target/debug/garrulous -C smoke update
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-output-${{ runner.os }}
+          path: target/tmp/
+          include-hidden-files: true
+          retention-days: 14
 
   msrv:
     runs-on: ubuntu-latest

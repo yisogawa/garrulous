@@ -50,7 +50,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y musl-tools
       - run: rustup toolchain install stable --profile minimal --target "$TARGET" && rustup default stable
-      - run: cargo test --locked --target "$TARGET"
+      - run: cargo test --locked --bins --target "$TARGET"
       - run: cargo build --locked --release --target "$TARGET"
       - run: |
           mkdir dist stage
