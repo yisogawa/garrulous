@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use crate::project::HEADER;
 
 static SKELETON: Dir = include_dir!("$CARGO_MANIFEST_DIR/resources/skeleton");
-const AGENTS_TEMPLATE: &str = include_str!("../resources/AGENTS.md.tmpl");
+const AGENTS_TEMPLATE: &str = include_str!("../resources/AGENTS.template.md");
 
 pub type FileSet = BTreeMap<PathBuf, Vec<u8>>;
 
