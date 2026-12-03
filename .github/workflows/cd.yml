@@ -29,15 +29,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl }
-          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
-          - { os: macos-latest, target: aarch64-apple-darwin }
-          - { os: windows-latest, target: x86_64-pc-windows-msvc, rustflags: -C target-feature=+crt-static }
+          - { os: ubuntu-latest, name: linux-x86_64, target: x86_64-unknown-linux-musl }
+          - { os: ubuntu-24.04-arm, name: linux-arm64, target: aarch64-unknown-linux-musl }
+          - { os: macos-latest, name: macos-arm64, target: aarch64-apple-darwin }
+          - { os: windows-latest, name: windows-x86_64, target: x86_64-pc-windows-msvc, rustflags: -C target-feature=+crt-static }
+    name: build (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     defaults:
       run:
         shell: bash
     env:
+      NAME: ${{ matrix.name }}
       TARGET: ${{ matrix.target }}
       RUSTFLAGS: ${{ matrix.rustflags }}
       CARGO_PROFILE_RELEASE_STRIP: symbols
@@ -56,15 +58,15 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then
             cp "target/$TARGET/release/garrulous.exe" stage/
             stage/garrulous.exe --version
-            (cd stage && 7z a "../dist/garrulous-$TARGET.zip" garrulous.exe LICENSE.md)
+            (cd stage && 7z a "../dist/garrulous-$NAME.zip" garrulous.exe LICENSE.md)
           else
             cp "target/$TARGET/release/garrulous" stage/
             stage/garrulous --version
-            tar -C stage -czf "dist/garrulous-$TARGET.tar.gz" garrulous LICENSE.md
+            tar -C stage -czf "dist/garrulous-$NAME.tar.gz" garrulous LICENSE.md
           fi
       - uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.target }}
+          name: ${{ matrix.name }}
           path: dist/
           if-no-files-found: error
 
