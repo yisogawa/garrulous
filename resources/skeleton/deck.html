@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #14161a; color: #d6d9de; font-family: system-ui, "Noto Sans CJK JP", sans-serif; }
+  header { display: flex; align-items: baseline; gap: 16px; padding: 20px 28px 4px; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 20px; font-weight: 600; color: #f1f3f5; }
+  header .hint { font-size: 13px; color: #8a919c; }
+  header .actions { display: flex; gap: 8px; margin-left: auto; }
+  header :is(button, a) { text-decoration: none; background: #2a2f37; color: #f1f3f5; border: 1px solid #3a404a; border-radius: 6px; padding: 6px 14px; font: inherit; font-size: 13px; cursor: pointer; }
+  header :is(button, a):hover { background: #343a44; }
+  #slides { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 36px 20px; padding: 16px 28px 40px; }
+  .item { margin: 0; cursor: pointer; scroll-margin: 8px; }
+  .thumb { position: relative; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; background: #000; outline: 1px solid #2a2f37; }
+  .item:hover .thumb, body.detail .item.current .thumb { outline: 3px solid #5b8def; outline-offset: 3px; }
+  .thumb iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; }
+  .label { display: flex; align-items: baseline; gap: 8px; padding: 9px 2px 0; line-height: 1.3; color: #8a919c; font-size: 12px; }
+  .label .number { flex: none; color: #c5cad3; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .label .name { overflow-wrap: anywhere; }
+
+  .item:hover .label > *, body.detail .item.current .label > * { color: #f1f3f5; }
+  #stage, #notes, .splitter { display: none; }
+  :is(#stage, #notes) iframe { position: absolute; inset: 0; border: 0; color-scheme: light; opacity: 0; pointer-events: none; }
+  :is(#stage, #notes) iframe.loaded.shown { opacity: 1; }
+  #stage iframe { margin: auto; width: min(100cqw, calc(100cqh * 16 / 9)); height: min(100cqh, calc(100cqw * 9 / 16)); }
+  #notes iframe { width: 150%; height: 150%; transform: scale(calc(2 / 3)); transform-origin: 0 0; }
+  body:not(.dragging) #notes iframe.loaded.shown { pointer-events: auto; }
+
+  body.overview .in-detail, body:not(.overview) .in-overview { display: none; }
+
+  body.detail { display: grid; grid-template-columns: clamp(120px, var(--side, 240px), 50vw) 12px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) 12px clamp(40px, var(--notes, 160px), 60vh); height: 100vh; padding-bottom: 20px; overflow: hidden; }
+  body.detail header { grid-column: 1 / -1; padding-bottom: 12px; }
+  body.detail #slides { display: flex; flex-direction: column; gap: 16px; grid-row: 2 / -1; padding: 8px 20px 8px 28px; overflow-y: auto; scrollbar-width: thin; }
+  body.detail .item { flex: none; }
+  body.detail .label { padding-top: 7px; line-height: 1.15; }
+  body.detail #stage { display: block; grid-area: 2 / 3; position: relative; container-type: size; margin: 8px 28px 0 0; }
+  body.detail #notes { display: block; grid-area: 4 / 3; position: relative; overflow: hidden; margin-right: 28px; border-radius: 6px; background: #2a2f37; }
+  body.detail .splitter { display: block; touch-action: none; }
+  body.detail .splitter:hover, body.dragging .splitter.active { background: linear-gradient(#5b8def, #5b8def) center / var(--line) no-repeat; }
+  #side-splitter { --line: 2px 100%; grid-area: 2 / 2 / -1; cursor: col-resize; }
+  #notes-splitter { --line: 100% 2px; grid-area: 3 / 3; margin-right: 28px; cursor: row-resize; }
+  body.dragging { user-select: none; }
+
+  body.present { overflow: hidden; background: #000; }
+  body.present :is(header, #slides) { display: none; }
+  body.present #stage { display: block; position: fixed; inset: 0; container-type: size; background: #000; }
+</style>
+</head>
+<body>
+<header>
+  <h1></h1>
+  <span class="hint in-overview">Click to open · F present · P presenter view</span>
+  <span class="hint in-detail">F present · P presenter view · O open file · Esc overview</span>
+  <div class="actions">
+    <a class="in-detail" id="open" target="_blank" rel="noopener">↗ Open file</a>
+    <button type="button" id="start">▶ Present</button>
+  </div>
+</header>
+<main id="slides">
+</main>
+<div class="splitter" id="side-splitter"></div>
+<section id="stage"></section>
+<div class="splitter" id="notes-splitter"></div>
+<section id="notes"></section>
+<template id="presenter">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #14161a; color: #d6d9de; font-family: system-ui, "Noto Sans CJK JP", sans-serif; }
+  body { display: grid; grid-template-columns: 1fr 480px; grid-template-rows: auto 1fr; gap: 16px; padding: 16px; }
+  header { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 24px; font-variant-numeric: tabular-nums; }
+  #position { font-size: 20px; }
+  .hint { font-size: 13px; color: #8a919c; }
+  #notes { position: relative; overflow: hidden; border-radius: 6px; background: #2a2f37; }
+  #notes iframe { width: 100%; height: 100%; }
+  iframe { position: absolute; inset: 0; border: 0; color-scheme: light; opacity: 0; pointer-events: none; }
+  iframe.loaded.shown { opacity: 1; }
+  #notes iframe.loaded.shown { pointer-events: auto; }
+  aside { display: flex; flex-direction: column; gap: 8px; }
+  h2 { margin: 8px 0 0; font-size: 13px; font-weight: 600; color: #8a919c; }
+  .view { position: relative; width: 480px; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 6px; background: #000; }
+  .view iframe { width: 1920px; height: 1080px; transform: scale(.25); transform-origin: 0 0; }
+</style>
+<header>
+  <span id="position"></span>
+  <span class="hint">← → navigate · Esc end presentation</span>
+</header>
+<div id="notes"></div>
+<aside>
+  <h2>Current</h2>
+  <div class="view" id="now"></div>
+  <h2>Next</h2>
+  <div class="view" id="next"></div>
+</aside>
+</template>
+<script>
+(() => {
+  const root = document.getElementById('slides');
+  const frames = [...root.querySelectorAll('iframe')];
+  if (location.hash === '#presenter' && window.opener) { runPresenter(); return; }
+  document.querySelector('h1').textContent = document.title;
+  const thumbs = frames.map((f, i) => {
+    const item = document.createElement('figure');
+    item.className = 'item';
+    const thumb = document.createElement('div');
+    thumb.className = 'thumb';
+    const label = document.createElement('figcaption');
+    label.className = 'label';
+    const name = (f.getAttribute('src') || '').replace(/^.*\//, '').replace(/\.html$/, '');
+    [['number', i + 1], ['name', name]].forEach(([cls, text]) => {
+      const span = document.createElement('span');
+      span.className = cls;
+      span.textContent = text;
+      label.append(span);
+    });
+    f.replaceWith(item);
+    thumb.appendChild(f);
+    item.append(thumb, label);
+    item.addEventListener('click', () => openDetail(i));
+    return item;
+  });
+  const stage = document.getElementById('stage');
+  const notes = document.getElementById('notes');
+  const open = document.getElementById('open');
+  let current = 0, mode = 'overview';
+  let presenter = null;
+
+  function runPresenter() {
+    document.querySelector('style').remove();
+    document.body.replaceChildren(document.getElementById('presenter').content.cloneNode(true));
+    document.title = 'Presenter · ' + document.title;
+    window.addEventListener('message', (e) => { if (e.source === window.opener) renderPresenter(e.data); });
+    document.addEventListener('keydown', (e) => {
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      window.opener.postMessage({ key: e.key }, '*');
+    });
+    releaseFrameFocus();
+    window.opener.postMessage({ ready: true }, '*');
+  }
+  function releaseFrameFocus() {
+    window.addEventListener('blur', () => setTimeout(() => document.activeElement && document.activeElement.blur()));
+  }
+  function renderPresenter({ current }) {
+    showPane(document.getElementById('notes'), current, '#notes');
+    showPane(document.getElementById('now'), current, '');
+    showPane(document.getElementById('next'), current + 1, '');
+    document.getElementById('position').textContent = (current + 1) + ' / ' + frames.length;
+  }
+  function showPane(pane, index, hash) {
+    const cached = new Map([...pane.children].map(el => [Number(el.dataset.index), el]));
+    cached.forEach((el, i) => { if (Math.abs(i - index) > 1) el.remove(); });
+    for (const i of [index, index + 1, index - 1]) {
+      if (!frames[i] || cached.has(i)) continue;
+      const el = document.createElement('iframe');
+      el.dataset.index = i;
+      el.addEventListener('load', () => el.classList.add('loaded'));
+      el.src = frames[i].src + hash;
+      pane.append(el);
+    }
+    for (const el of pane.children) el.classList.toggle('shown', Number(el.dataset.index) === index);
+  }
+
+  function presenterOpen() { return presenter && !presenter.closed; }
+  function openPresenter() {
+    if (presenterOpen()) { presenter.focus(); return; }
+    presenter = window.open(location.href.replace(/#.*$/, '') + '#presenter', 'garrulous-presenter', 'popup,width=1280,height=800');
+  }
+  function syncPresenter() {
+    if (presenterOpen()) presenter.postMessage({ current }, '*');
+  }
+  function show(i) {
+    if (!thumbs.length) return;
+    current = Math.max(0, Math.min(thumbs.length - 1, i));
+    render();
+  }
+  function setMode(next) {
+    mode = next;
+    document.body.className = mode;
+    render();
+  }
+  function render() {
+    thumbs.forEach((t, k) => t.classList.toggle('current', k === current));
+    if (mode !== 'overview' && thumbs.length) {
+      showPane(stage, current, '');
+      showPane(notes, current, '#notes');
+      open.href = frames[current].src;
+    }
+    if (mode !== 'present' && thumbs[current]) thumbs[current].scrollIntoView({ block: 'nearest' });
+    history.replaceState(null, '', location.href.replace(/#.*$/, '') + (mode === 'overview' ? '' : '#' + (current + 1)));
+    syncPresenter();
+  }
+  function openDetail(i) {
+    show(i);
+    if (thumbs.length) setMode('detail');
+  }
+  function present() {
+    if (!thumbs.length) return;
+    if (mode === 'overview') current = 0;
+    document.documentElement.requestFullscreen().catch(() => {});
+  }
+  function stop() { document.exitFullscreen().catch(() => {}); }
+  function openFromHash() {
+    const m = location.hash.match(/^#(\d+)$/);
+    if (m) openDetail(parseInt(m[1], 10) - 1);
+    else setMode('overview');
+  }
+
+  open.addEventListener('click', () => open.blur());
+  document.getElementById('start').addEventListener('click', (e) => { e.currentTarget.blur(); present(); });
+  document.addEventListener('fullscreenchange', () => {
+    if (document.fullscreenElement) setMode('present');
+    else if (mode === 'present') setMode('detail');
+  });
+  function onKey(e) {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.target.closest('button, a') && (e.key === 'Enter' || e.key === ' ')) return;
+    const go = (i) => { show(i); e.preventDefault(); };
+    switch (e.key) {
+      case 'f': case 'F': if (mode === 'present') stop(); else present(); return;
+      case 'p': case 'P': openPresenter(); return;
+      case 'o': case 'O': if (mode === 'detail' && !e.repeat) open.click(); return;
+      case 'Escape':
+        if (e.repeat) return;
+        if (mode === 'present') stop();
+        else if (mode === 'detail') setMode('overview');
+        return;
+    }
+    if (mode === 'overview') return;
+    switch (e.key) {
+      case 'ArrowRight': case 'ArrowDown': case 'PageDown': case ' ': case 'Enter': case 'n': return go(current + 1);
+      case 'ArrowLeft': case 'ArrowUp': case 'PageUp': case 'Backspace': return go(current - 1);
+      case 'Home': return go(0);
+      case 'End': return go(thumbs.length - 1);
+    }
+  }
+  function onPresenterKey(key) {
+    if (mode !== 'present' && ['f', 'F', 'o', 'O', 'p', 'P', 'Escape'].includes(key)) return;
+    if (mode === 'overview') openDetail(current);
+    onKey({ key, target: document.body, preventDefault() {} });
+  }
+  function makeSplitter(id, property, size) {
+    const splitter = document.getElementById(id);
+    const apply = (value) => document.body.style.setProperty(property, value);
+    try { const saved = localStorage.getItem('garrulous' + property); if (saved) apply(saved); } catch {}
+    splitter.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      splitter.setPointerCapture(e.pointerId);
+      splitter.classList.add('active');
+      document.body.classList.add('dragging');
+    });
+    splitter.addEventListener('pointermove', (e) => {
+      if (splitter.hasPointerCapture(e.pointerId)) apply(Math.round(size(e)) + 'px');
+    });
+    splitter.addEventListener('lostpointercapture', () => {
+      splitter.classList.remove('active');
+      document.body.classList.remove('dragging');
+      try { localStorage.setItem('garrulous' + property, document.body.style.getPropertyValue(property)); } catch {}
+    });
+  }
+
+  makeSplitter('side-splitter', '--side', (e) => e.clientX - 6);
+  makeSplitter('notes-splitter', '--notes', (e) => window.innerHeight - e.clientY - 26);
+  releaseFrameFocus();
+  document.addEventListener('keydown', onKey);
+  window.addEventListener('message', (e) => {
+    if (!presenter || e.source !== presenter) return;
+    if (e.data.ready) syncPresenter();
+    else onPresenterKey(e.data.key);
+  });
+  window.addEventListener('pagehide', () => { if (presenterOpen()) presenter.close(); });
+  stage.addEventListener('click', (e) => {
+    if (mode === 'present') show(current + (e.clientX < window.innerWidth / 3 ? -1 : 1));
+  });
+  window.addEventListener('hashchange', openFromHash);
+  openFromHash();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,55 @@
+:root {
+  --seed-neutral: oklch(0.5 0.005 200);
+  --seed-primary: oklch(0.54 0.06 196);
+  --seed-accent: oklch(0.385 0.13 355);
+
+  --neutral-bg: oklch(from var(--seed-neutral) 1 0 h);
+  --neutral-fg: oklch(from var(--seed-neutral) 0.34 min(c, 0.02) h);
+  --neutral-muted: oklch(from var(--seed-neutral) 0.5 min(c, 0.02) h);
+  --neutral-text: oklch(from var(--seed-neutral) 0.4 min(c, 0.02) h);
+  --neutral-subtle: oklch(from var(--seed-neutral) 0.965 min(c, 0.008) h);
+  --neutral-on-subtle: oklch(from var(--seed-neutral) 0.34 min(c, 0.02) h);
+  --neutral-strong: oklch(from var(--seed-neutral) 0.3 min(c, 0.02) h);
+  --neutral-on-strong: oklch(from var(--neutral-strong) clamp(0.2, calc((0.66 - l) * 1000), 0.99) min(c, 0.01) h);
+  --neutral-border: oklch(from var(--seed-neutral) 0.88 min(c, 0.012) h);
+
+  --primary-text: oklch(from var(--seed-primary) clamp(0.35, l, 0.5) min(c, 0.17) h);
+  --primary-subtle: oklch(from var(--seed-primary) 0.955 min(c * 0.25, 0.035) h);
+  --primary-on-subtle: oklch(from var(--seed-primary) 0.36 min(c, 0.12) h);
+  --primary-strong: oklch(from var(--seed-primary) clamp(0.35, l, 0.55) min(c, 0.19) h);
+  --primary-on-strong: oklch(from var(--primary-strong) clamp(0.2, calc((0.66 - l) * 1000), 0.99) min(c, 0.02) h);
+  --primary-border: oklch(from var(--seed-primary) 0.82 min(c, 0.08) h);
+
+  --accent-text: oklch(from var(--seed-accent) clamp(0.35, l, 0.5) min(c, 0.17) h);
+  --accent-subtle: oklch(from var(--seed-accent) 0.955 min(c * 0.25, 0.035) h);
+  --accent-on-subtle: oklch(from var(--seed-accent) 0.36 min(c, 0.12) h);
+  --accent-strong: oklch(from var(--seed-accent) clamp(0.35, l, 0.55) min(c, 0.19) h);
+  --accent-on-strong: oklch(from var(--accent-strong) clamp(0.2, calc((0.66 - l) * 1000), 0.99) min(c, 0.02) h);
+  --accent-border: oklch(from var(--seed-accent) 0.82 min(c, 0.08) h);
+
+  --code-bg: color-mix(in oklch, currentColor 6%, transparent);
+  --code-fg: currentColor;
+  --backdrop: oklch(from var(--seed-neutral) 0.16 min(c, 0.02) h);
+}
+
+.slide, .slide .primary, .slide.primary {
+  --tone-text: var(--primary-text);
+  --tone-subtle: var(--primary-subtle);
+  --tone-on-subtle: var(--primary-on-subtle);
+  --tone-strong: var(--primary-strong);
+  --tone-on-strong: var(--primary-on-strong);
+}
+.slide .accent, .slide.accent {
+  --tone-text: var(--accent-text);
+  --tone-subtle: var(--accent-subtle);
+  --tone-on-subtle: var(--accent-on-subtle);
+  --tone-strong: var(--accent-strong);
+  --tone-on-strong: var(--accent-on-strong);
+}
+.slide .neutral, .slide.neutral {
+  --tone-text: var(--neutral-text);
+  --tone-subtle: var(--neutral-subtle);
+  --tone-on-subtle: var(--neutral-on-subtle);
+  --tone-strong: var(--neutral-strong);
+  --tone-on-strong: var(--neutral-on-strong);
+}

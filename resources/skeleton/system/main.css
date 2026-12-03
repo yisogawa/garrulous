@@ -1,0 +1,11 @@
+@layer system.palette, system.base, system.layouts, system.utilities, preset.theme, preset.style;
+
+@import "palette.css" layer(system.palette);
+@import "base.css" layer(system.base);
+@import "layouts.css" layer(system.layouts);
+@import "utilities.css" layer(system.utilities);
+
+@import "../preset/theme.css" layer(preset.theme);
+@import "../preset/style.css" layer(preset.style);
+
+@import "../style.css";

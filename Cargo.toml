@@ -1,0 +1,23 @@
+[package]
+name = "garrulous"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "HTML slide deck CLI designed for AI agents"
+repository = "https://github.com/yisogawa/garrulous"
+license = "MIT"
+publish = false
+
+[dependencies]
+anyhow = "1.0.105"
+base64 = "0.23.1"
+clap = { version = "4.6.10", features = ["derive"] }
+ctrlc = { version = "3.5.3", features = ["termination"] }
+headless_chrome = "1.0.22"
+include_dir = "0.7.4"
+regex = "1.13.2"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.191"

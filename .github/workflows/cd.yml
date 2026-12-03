@@ -1,0 +1,89 @@
+name: CD
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to release (e.g. v0.1.0)
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ inputs.tag }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+      - run: grep -qxF "version = \"${TAG#v}\"" Cargo.toml
+      - run: grep -qxF "## ${TAG#v}" CHANGES.md
+
+  build:
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+          - { os: macos-latest, target: aarch64-apple-darwin }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, rustflags: -C target-feature=+crt-static }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+      RUSTFLAGS: ${{ matrix.rustflags }}
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: rustup toolchain install stable --profile minimal --target "$TARGET" && rustup default stable
+      - run: cargo test --locked --target "$TARGET"
+      - run: cargo build --locked --release --target "$TARGET"
+      - run: |
+          mkdir dist stage
+          cp LICENSE.md stage/
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp "target/$TARGET/release/garrulous.exe" stage/
+            stage/garrulous.exe --version
+            (cd stage && 7z a "../dist/garrulous-$TARGET.zip" garrulous.exe LICENSE.md)
+          else
+            cp "target/$TARGET/release/garrulous" stage/
+            stage/garrulous --version
+            tar -C stage -czf "dist/garrulous-$TARGET.tar.gz" garrulous LICENSE.md
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.target }}
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - run: (cd dist && sha256sum garrulous-* > SHA256SUMS && cat SHA256SUMS)
+      - run: |
+          awk -v heading="## ${TAG#v}" '/^## /{found=($0==heading); next} found' CHANGES.md > notes.md
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file notes.md dist/*

@@ -1,0 +1,5 @@
+:root {
+  --seed-neutral: oklch(0.5 0.005 200);
+  --seed-primary: oklch(0.54 0.06 196);
+  --seed-accent: oklch(0.385 0.13 355);
+}
