@@ -2,19 +2,18 @@
 
 English | [日本語](README.ja.md)
 
-A CLI that lets AI agents build HTML slides. View the slides in a browser and present directly from it.
+A CLI tool that lets AI agents build HTML slides. View the slides in a browser and present directly from it.
 
-- **Plain HTML and CSS:** One file per slide. No server, no build; just open `deck.html` in a browser.
+- **Plain HTML files:** One file per slide. Works entirely locally, with no server and no build.
 - **Leave the editing to AI:** The CLI also checks for overflow, overlap, broken image links and more, so the AI notices problems right away.
 - **Few tokens:** The AI only runs commands and reads and writes files. The guide it reads first is about 7 KB.
-- **Reusable styles:** Save color palettes, slide components, images and more as a preset, and use them in your next deck.
+- **Reusable designs:** Save color palettes, slide components, images and more as a preset, and use them in your next deck.
 - **Export:** PDF, PNG and JPEG are supported.
-- **Works locally:** It is just a file editing tool, so no network is needed.
 
 ## Requirements
 
 - Linux, macOS or Windows
-- Browser used by the CLI: Google Chrome, Microsoft Edge or Chromium, version 125 or later. If it is not found automatically, set the environment variable `GARRULOUS_CHROME` to the path of the executable.
+- Browser used by the CLI: Google Chrome, Microsoft Edge or Chromium, version 125 or later
 - Browser for viewing: Chrome 125 or later, Edge 125 or later, Firefox 128 or later, or Safari 18 or later
 - An AI agent of your choice
 
@@ -26,7 +25,8 @@ To build from source:
 
 ### Prebuilt binary
 
-Download the file for your environment from [Releases](https://github.com/yisogawa/garrulous/releases), extract it, and put `garrulous` in a directory on your PATH. To update, replace it with the new one.
+Download the file for your environment from [Releases](https://github.com/yisogawa/garrulous/releases), extract it, and put `garrulous` in a directory on your PATH.
+To update, download the new file and replace the old one.
 
 The binaries are not signed, so macOS or Windows may show a warning on first run.
 
@@ -36,13 +36,13 @@ The binaries are not signed, so macOS or Windows may show a warning on first run
 cargo install --git https://github.com/yisogawa/garrulous
 ```
 
-This installs to `~/.cargo/bin`. To update, run the same command again.
+The binary is placed in `~/.cargo/bin`. To update, run the same command again.
 
 ## Usage
 
 Ask an AI agent that can use a shell:
 
-> Make slides about X with the `garrulous` command.
+> Make slides about X with the garrulous command.
 
 Review the result in `deck.html`, and tell the AI what to fix.
 
