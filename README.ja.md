@@ -69,7 +69,8 @@ cargo install --git https://github.com/yisogawa/garrulous
 | `system/`, `AGENTS.md` | garrulous が管理するファイル |
 | `dist/` | 書き出した PDF や画像。消してもよい |
 
-garrulous を更新したら、資料ごとに `garrulous update` を実行すると `system/`、`AGENTS.md`、`deck.html` の画面が新しくなります。それ以外のファイルと、`deck.html` の題名と並び順は変わりません。資料は Git などで管理しておくと安心です。
+garrulous を更新したら、資料ごとに `garrulous update` を実行すると `system/`、`AGENTS.md`、`deck.html` の画面が新しくなり、スライドとテンプレートが現在の形式に変換されます。
+資料は Git などで管理しておくと安心です。
 
 ### `~/.garrulous/`
 

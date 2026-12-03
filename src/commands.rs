@@ -6,9 +6,10 @@ use crate::browser::{self, ImageFormat, Session};
 use crate::check::{self, Severity};
 use crate::preset::{self, Origin};
 use crate::project::{
-    self, ASSETS_DIR, DECK_FILE, Entry, PRESET_DIR, Placement, Project, SLIDES_DIR, SYSTEM_DIR,
-    TEMPLATES_DIR, create_dir, html_escape, insert_iframe, refuse_links, remove_file, shown,
-    slide_meta, usage, validate_file_name, validate_name, write_file,
+    self, ASSETS_DIR, DECK_FILE, Entry, NOTES_DIR, PRESET_DIR, Placement, Project, SLIDES_DIR,
+    SYSTEM_DIR, TEMPLATES_DIR, create_dir, extract_notes, html_escape, html_stems, insert_iframe,
+    notes_file, refuse_links, remove_file, shown, slide_meta, usage, validate_file_name,
+    validate_name, write_file,
 };
 use crate::skeleton::{self, FileSet};
 
@@ -86,7 +87,7 @@ pub fn init(dir: &Path, title: Option<String>, preset_name: &str) -> Result<Outp
     for (rel, contents) in &files {
         write_file(&root.join(rel), contents)?;
     }
-    for dir in [SLIDES_DIR, ASSETS_DIR] {
+    for dir in [SLIDES_DIR, NOTES_DIR, ASSETS_DIR] {
         create_dir(&root.join(dir))?;
     }
     if let Some(contents) = ignored {
@@ -130,6 +131,34 @@ pub fn update(project: &Project, dry_run: bool) -> Result<Output> {
             .into_iter()
             .filter(|(rel, _)| rel.starts_with(SYSTEM_DIR)),
     );
+
+    let mut existing = vec![];
+    for (dir, name) in [SLIDES_DIR, TEMPLATES_DIR].into_iter().flat_map(|dir| {
+        html_stems(&project.path(dir))
+            .into_iter()
+            .map(move |name| (dir, name))
+    }) {
+        let rel = format!("{dir}/{name}.html");
+        let html = std::fs::read_to_string(project.path(&rel))
+            .with_context(|| format!("cannot read: {rel}"))?;
+        let Some((rest, notes)) = extract_notes(&html) else {
+            continue;
+        };
+        owned.insert(rel.into(), rest.into_bytes());
+        if dir == SLIDES_DIR && !notes.is_empty() {
+            let file = notes_file(&name);
+            if project.path(&file).exists() {
+                existing.push(file.clone());
+            }
+            owned.insert(file.into(), notes.into_bytes());
+        }
+    }
+    if !existing.is_empty() {
+        bail!(
+            "update aborted: speaker notes are both in the slide and in {}\n  -> merge them into the notes file and delete <aside class=\"notes\"> from the slide",
+            existing.join(", ")
+        );
+    }
 
     for rel in owned.keys() {
         refuse_links(&project.root, rel)?;
@@ -290,7 +319,7 @@ pub fn list(project: &Project) -> Result<Output> {
         let meta = html.as_deref().map(slide_meta);
         let layout = meta.as_ref().and_then(|m| m.layout.clone());
         let title = meta.as_ref().and_then(|m| m.title.clone());
-        let notes = meta.as_ref().is_some_and(|m| m.notes.is_some());
+        let notes = project.notes(&entry.id())?.is_some();
         human.push_str(&format!(
             "{:>3}  {:<20} {:<11} {}{}\n",
             i + 1,
@@ -405,20 +434,43 @@ pub fn rename_slide(project: &Project, id: &str, new_id: &str) -> Result<Output>
         (false, false) => bail!("{old_file} does not exist\n  -> garrulous check --static"),
         (old_exists, _) => old_exists,
     };
+    let old_notes = project.path(&notes_file(&old_id));
+    let new_notes = project.path(&notes_file(new_id));
+    let moves_notes = old_notes.exists();
+    if moves_notes && new_notes.exists() {
+        return Err(usage(format!(
+            "{} already exists; choose another id",
+            notes_file(new_id)
+        )));
+    }
     project::rename_entries(&mut deck, old_file, new_id)?;
+    let mut moves = vec![];
     if moves_file {
-        rename_file(&old_path, &new_path)?;
+        moves.push((old_path, new_path));
+    }
+    if moves_notes {
+        moves.push((old_notes, new_notes));
+    }
+    for (done, (from, to)) in moves.iter().enumerate() {
+        if let Err(error) = rename_file(from, to) {
+            undo_renames(&moves[..done])?;
+            return Err(error);
+        }
     }
     if let Err(error) = project.write_deck(deck) {
-        if moves_file {
-            rename_file(&new_path, &old_path)?;
-        }
+        undo_renames(&moves)?;
         return Err(error);
     }
     Ok(Output::ok(
         format!("renamed {old_id} to {new_id} (slide {})", index + 1),
         json!({ "ok": true, "id": new_id, "old_id": old_id, "file": new_file, "index": index + 1 }),
     ))
+}
+
+fn undo_renames(moves: &[(PathBuf, PathBuf)]) -> Result<()> {
+    moves
+        .iter()
+        .try_for_each(|(from, to)| rename_file(to, from))
 }
 
 fn rename_file(from: &Path, to: &Path) -> Result<()> {
@@ -442,15 +494,23 @@ pub fn remove_slide(project: &Project, id: &str, keep_file: bool) -> Result<Outp
             .canonicalize()?
             .starts_with(project.path(SLIDES_DIR).canonicalize()?);
     let deleted = !keep_file && !still_listed && owned;
+    let notes = notes_file(&removed_id);
+    let notes_deleted = deleted && project.path(&notes).is_file();
     if deleted {
         remove_file(&path)?;
+    }
+    if notes_deleted {
+        remove_file(&project.path(&notes))?;
     }
     Ok(Output::ok(
         format!(
             "removed {removed_id} (slide {}){}",
             index + 1,
             if deleted {
-                format!("; deleted {file}")
+                match notes_deleted {
+                    true => format!("; deleted {file}, {notes}"),
+                    false => format!("; deleted {file}"),
+                }
             } else {
                 match path.exists() {
                     true => format!("; kept {file}"),
@@ -470,17 +530,16 @@ pub fn export_notes(project: &Project, base: &Path, out: Option<PathBuf>) -> Res
     for (i, entry) in entries.iter().enumerate() {
         let html = std::fs::read_to_string(project.slide_path(entry)).unwrap_or_default();
         let meta = slide_meta(&html);
+        let notes = project.notes(&entry.id())?;
         let heading = match &meta.title {
             Some(title) => format!("## {}. {} - {title}", i + 1, entry.id()),
             None => format!("## {}. {}", i + 1, entry.id()),
         };
         markdown.push_str(&format!(
             "{heading}\n\n{}\n\n",
-            meta.notes.as_deref().unwrap_or("_No notes._")
+            notes.as_deref().unwrap_or("_No notes._")
         ));
-        rows.push(
-            json!({ "index": i + 1, "id": entry.id(), "title": meta.title, "notes": meta.notes }),
-        );
+        rows.push(json!({ "index": i + 1, "id": entry.id(), "title": meta.title, "notes": notes }));
     }
     let markdown = format!("{}\n", markdown.trim_end());
     if out.as_deref() == Some(Path::new("-")) {

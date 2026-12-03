@@ -1,5 +1,10 @@
 # Changes
 
+## Unreleased
+
+- Move speaker notes from slides to optional files, `notes/<id>.html`. `update` moves existing notes and deletes notes in templates.
+- Require all text files to be UTF-8; `check` reports others.
+
 ## 0.2.0
 
 - Add `rename`.

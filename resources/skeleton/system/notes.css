@@ -1,0 +1,13 @@
+:root { color-scheme: dark; }
+
+body {
+  margin: 0;
+  padding: 24px;
+  background: #2a2f37;
+  color: #eceff1;
+  font: 24px/1.5 "Noto Sans CJK JP", "Noto Sans JP", "Hiragino Sans", "Yu Gothic UI", "Meiryo", system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+
+p, ul, ol { margin: 0; }
+li + li, li > :is(ul, ol) { margin-top: 0.3em; }

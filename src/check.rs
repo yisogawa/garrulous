@@ -8,9 +8,9 @@ use std::sync::LazyLock;
 
 use crate::browser::Session;
 use crate::project::{
-    DECK_FILE, Entry, HEADER, PRESET_DIR, Project, SLIDES_DIR, STYLE_FILE, SYSTEM_DIR,
-    decode_entities, html_stems, percent_decode, slide_meta, slide_sections, validate_name,
-    walk_files, without_comments,
+    ASSETS_DIR, DECK_FILE, Entry, HEADER, NOTES_DIR, NOTES_HEADER, PRESET_DIR, Project, SLIDES_DIR,
+    STYLE_FILE, SYSTEM_DIR, decode_entities, extract_notes, html_stems, notes_file, percent_decode,
+    shown, slide_meta, slide_sections, validate_name, walk_files, without_comments,
 };
 
 #[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq)]
@@ -87,6 +87,8 @@ pub fn run(project: &Project, render: bool) -> Result<Report> {
     let mut report = Report::default();
     let entries = project.entries()?;
     check_deck(project, &entries, &mut report);
+    check_notes(project, &entries, &mut report);
+    check_encoding(project, &mut report);
     let classes = defined_classes(project);
     for entry in &entries {
         check_slide(project, entry, &classes, &mut report);
@@ -164,6 +166,64 @@ fn check_deck(project: &Project, entries: &[Entry], report: &mut Report) {
     }
 }
 
+fn check_notes(project: &Project, entries: &[Entry], report: &mut Report) {
+    for id in html_stems(&project.path(NOTES_DIR)) {
+        let file = notes_file(&id);
+        let html = std::fs::read_to_string(project.path(&file));
+        if html.is_ok_and(|html| html.lines().next().map(str::trim_end) != Some(NOTES_HEADER)) {
+            report.add(
+                Severity::Error,
+                "header-modified",
+                &SlideRef {
+                    file: &file,
+                    id: id.clone(),
+                },
+                format!("line 1 must be the fixed header: {NOTES_HEADER}"),
+            );
+        }
+        if entries.iter().any(|entry| entry.id() == id) {
+            continue;
+        }
+        report.add(
+            Severity::Warning,
+            "notes-orphan",
+            &SlideRef {
+                file: &file,
+                id: String::new(),
+            },
+            format!("no slide in {DECK_FILE} has the id `{id}` (-> rename the file to the id of its slide, or delete it)"),
+        );
+    }
+}
+
+fn check_encoding(project: &Project, report: &mut Report) {
+    let files = [SLIDES_DIR, NOTES_DIR, PRESET_DIR, ASSETS_DIR]
+        .iter()
+        .flat_map(|dir| walk_files(&project.path(dir)))
+        .chain([project.path(STYLE_FILE)])
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|x| ["html", "css", "js"].iter().any(|text| x == *text))
+        });
+    for path in files {
+        let Ok(bytes) = std::fs::read(&path) else {
+            continue;
+        };
+        if std::str::from_utf8(&bytes).is_err() {
+            let file = shown(path.strip_prefix(&project.root).unwrap_or(&path));
+            report.add(
+                Severity::Error,
+                "encoding-invalid",
+                &SlideRef {
+                    file: &file,
+                    id: String::new(),
+                },
+                "not UTF-8 (-> save it as UTF-8)".into(),
+            );
+        }
+    }
+}
+
 fn class_selectors(css: &str) -> impl Iterator<Item = String> {
     CLASS_SELECTOR_RE
         .captures_iter(css)
@@ -209,7 +269,7 @@ fn undefined_classes(html: &str, defined: &BTreeSet<String>) -> BTreeSet<String>
         .captures_iter(&markup(html))
         .filter_map(|c| c.get(1).or(c.get(2)))
         .flat_map(|m| m.as_str().split_whitespace())
-        .filter(|class| !["slide", "notes", "bleed"].contains(class))
+        .filter(|class| !["slide", "bleed"].contains(class))
         .filter(|class| !class.starts_with("layout-") && !class.starts_with("language-"))
         .filter(|class| !defined.contains(*class) && !local.contains(*class))
         .map(str::to_string)
@@ -256,13 +316,15 @@ fn check_slide(project: &Project, entry: &Entry, classes: &BTreeSet<String>, rep
             .join(", ")
     };
     let meta = slide_meta(&html);
-    if meta.notes_without_id {
+    if extract_notes(&html).is_some() {
         report.add(
             Severity::Warning,
-            "notes-id-missing",
+            "notes-inline",
             &at,
-            "speaker notes need id=\"notes\" for the presenter view (-> <aside class=\"notes\" id=\"notes\">)"
-                .into(),
+            format!(
+                "<aside class=\"notes\"> is shown on the slide (-> garrulous update moves it to {})",
+                notes_file(&entry.id())
+            ),
         );
     }
     match meta.layout {

@@ -5,8 +5,11 @@ use std::sync::LazyLock;
 
 pub const HEADER: &str =
     r#"<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="../system/main.css">"#;
+pub const NOTES_HEADER: &str =
+    r#"<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="../system/notes.css">"#;
 pub const DECK_FILE: &str = "deck.html";
 pub const SLIDES_DIR: &str = "slides";
+pub const NOTES_DIR: &str = "notes";
 pub const ASSETS_DIR: &str = "assets";
 pub const SYSTEM_DIR: &str = "system";
 pub const PRESET_DIR: &str = "preset";
@@ -30,10 +33,9 @@ static HEADING_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?is)<(h1|h2|blockquote)\b[^>]*>(.*?)</(?:h1|h2|blockquote)>"#).unwrap()
 });
 static COMMENT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)<!--.*?-->").unwrap());
-static ASIDE_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?is)<aside\b([^>]*)>(.*?)</aside>").unwrap());
-static NOTES_ID_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"(?i)(?:^|\s)id\s*=\s*["']?notes(?:["'\s]|$)"#).unwrap());
+static NOTES_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?is)\s*<aside\b[^>]*\bclass="notes"[^>]*>(.*?)</aside>"#).unwrap()
+});
 static BREAK_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?is)<br\s*/?>|</(?:p|div|li|h[1-6]|ul|ol)>").unwrap());
 static LIST_ITEM_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)<li\b[^>]*>").unwrap());
@@ -62,8 +64,6 @@ impl Entry {
 pub struct SlideMeta {
     pub layout: Option<String>,
     pub title: Option<String>,
-    pub notes: Option<String>,
-    pub notes_without_id: bool,
 }
 
 pub enum Placement<'a> {
@@ -119,6 +119,16 @@ impl Project {
 
     pub fn slide_path(&self, entry: &Entry) -> PathBuf {
         self.root.join(&entry.src)
+    }
+
+    pub fn notes(&self, id: &str) -> Result<Option<String>> {
+        let path = self.path(&notes_file(id));
+        if !path.exists() {
+            return Ok(None);
+        }
+        let text = std::fs::read_to_string(&path)
+            .with_context(|| format!("cannot read: {}", shown(&path)))?;
+        Ok(Some(notes_markdown(&without_comments(&text))).filter(|text| !text.is_empty()))
     }
 
     pub fn template_path(&self, name: &str) -> PathBuf {
@@ -336,25 +346,19 @@ pub fn slide_meta(html: &str) -> SlideMeta {
             .unwrap_or_default()
             .to_string()
     });
-    let title = HEADING_RE
-        .captures(&without_notes(&visible))
-        .map(|c| text_of(&c[2]));
-    let asides: Vec<_> = ASIDE_RE
-        .captures_iter(&visible)
-        .filter(|c| is_notes(&c[1]))
-        .collect();
-    let notes = asides
-        .iter()
-        .map(|c| notes_markdown(&c[2]))
-        .filter(|n| !n.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n\n");
+    let title = HEADING_RE.captures(&visible).map(|c| text_of(&c[2]));
     SlideMeta {
         layout: layout.filter(|l| !l.is_empty()),
         title: title.filter(|t| !t.is_empty()),
-        notes: (!notes.is_empty()).then_some(notes),
-        notes_without_id: !asides.is_empty() && !asides.iter().any(|c| NOTES_ID_RE.is_match(&c[1])),
     }
+}
+
+pub fn extract_notes(html: &str) -> Option<(String, String)> {
+    let notes = match NOTES_RE.captures(html)?[1].trim() {
+        "" => String::new(),
+        notes => format!("{NOTES_HEADER}\n{notes}\n"),
+    };
+    Some((NOTES_RE.replace(html, "").into_owned(), notes))
 }
 
 pub fn slide_sections(html: &str) -> Vec<Vec<String>> {
@@ -364,24 +368,6 @@ pub fn slide_sections(html: &str) -> Vec<Vec<String>> {
         .map(|c| c[1].split_whitespace().map(str::to_string).collect())
         .filter(|classes: &Vec<String>| classes.iter().any(|class| class == "slide"))
         .collect()
-}
-
-fn is_notes(attributes: &str) -> bool {
-    CLASS_RE
-        .captures(attributes)
-        .is_some_and(|c| c[1].split_whitespace().any(|word| word == "notes"))
-}
-
-fn without_notes(html: &str) -> String {
-    ASIDE_RE
-        .replace_all(html, |c: &regex::Captures| {
-            if is_notes(&c[1]) {
-                String::new()
-            } else {
-                c[0].to_string()
-            }
-        })
-        .into_owned()
 }
 
 fn notes_markdown(html: &str) -> String {
@@ -572,6 +558,10 @@ fn stems_with_extension(dir: &Path, extension: &str) -> Vec<String> {
     names
 }
 
+pub fn notes_file(id: &str) -> String {
+    format!("{NOTES_DIR}/{id}.html")
+}
+
 pub fn html_stems(dir: &Path) -> Vec<String> {
     stems_with_extension(dir, "html")
 }
@@ -674,14 +664,26 @@ mod tests {
     }
 
     #[test]
-    fn meta_ignores_comments_and_collects_notes() {
+    fn meta_ignores_comments() {
         let meta = slide_meta(
-            "<!-- <section class=\"slide layout-old\"><h1>Old</h1> --><section class=\"slide layout-new\"><h1>A <b>B</b></h1><aside class=\"notes\"><p>One</p><ul><li>Two &lt;3</li></ul></aside></section>",
+            "<!-- <section class=\"slide layout-old\"><h1>Old</h1> --><section class=\"slide layout-new\"><h1>A <b>B</b></h1></section>",
         );
         assert_eq!(meta.layout.as_deref(), Some("new"));
         assert_eq!(meta.title.as_deref(), Some("A B"));
-        assert_eq!(meta.notes.as_deref(), Some("One\n- Two <3"));
-        assert!(meta.notes_without_id);
+    }
+
+    #[test]
+    fn notes_are_extracted() {
+        let (rest, notes) = extract_notes(
+            "<aside>Kept</aside>\r\n  <aside class=\"notes\" id=\"notes\">\r\n    <p>One</p>\r\n\r\n    <p>a &lt; <b>b</b></p>\r\n  </aside>\r\n</section>\r\n",
+        )
+        .unwrap();
+        assert_eq!(rest, "<aside>Kept</aside>\r\n</section>\r\n");
+        assert_eq!(
+            notes,
+            format!("{NOTES_HEADER}\n<p>One</p>\r\n\r\n    <p>a &lt; <b>b</b></p>\n")
+        );
+        assert_eq!(extract_notes(&rest), None);
     }
 
     #[test]

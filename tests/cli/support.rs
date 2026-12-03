@@ -6,6 +6,9 @@ use std::process::{Command, Output};
 pub const HEADER: &str =
     r#"<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="../system/main.css">"#;
 
+pub const NOTES_HEADER: &str =
+    r#"<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="../system/notes.css">"#;
+
 pub struct Sandbox {
     pub root: PathBuf,
     pub deck: PathBuf,
@@ -94,7 +97,7 @@ impl Sandbox {
         self.write(
             &format!("slides/{id}.html"),
             &format!(
-                "{HEADER}\n<section class=\"slide layout-content\" lang=\"en\">\n<h2>{id}</h2>\n{body}\n<aside class=\"notes\" id=\"notes\">Notes of {id}</aside>\n</section>\n"
+                "{HEADER}\n<section class=\"slide layout-content\" lang=\"en\">\n<h2>{id}</h2>\n{body}\n</section>\n"
             ),
         );
     }

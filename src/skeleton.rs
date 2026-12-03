@@ -2,7 +2,7 @@ use include_dir::{Dir, include_dir};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use crate::project::HEADER;
+use crate::project::{HEADER, NOTES_HEADER};
 
 static SKELETON: Dir = include_dir!("$CARGO_MANIFEST_DIR/resources/skeleton");
 const AGENTS_TEMPLATE: &str = include_str!("../resources/AGENTS.template.md");
@@ -25,5 +25,7 @@ fn collect(dir: &Dir, out: &mut FileSet) {
 }
 
 pub fn agents_md() -> String {
-    AGENTS_TEMPLATE.replace("{{header}}", HEADER)
+    AGENTS_TEMPLATE
+        .replace("{{header}}", HEADER)
+        .replace("{{notes_header}}", NOTES_HEADER)
 }

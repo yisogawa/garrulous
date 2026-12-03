@@ -41,7 +41,7 @@ JSON.stringify([...document.querySelectorAll('iframe.page')].map((frame) => {
     }
     return false;
   };
-  const exempt = (el) => el.closest('.notes, .bleed') !== null;
+  const exempt = (el) => el.closest('.bleed') !== null;
   const effectiveFontSize = (el, style) => {
     const size = parseFloat(style.fontSize);
     if (el.namespaceURI !== svgNs || el.localName === 'svg') return size;
@@ -49,7 +49,6 @@ JSON.stringify([...document.querySelectorAll('iframe.page')].map((frame) => {
     return m ? size * Math.hypot(m.a, m.b) : size;
   };
   for (const el of [slide, ...slide.querySelectorAll('*')]) {
-    if (el.closest('.notes')) continue;
     const style = win.getComputedStyle(el);
     if (style.display === 'none' || style.visibility === 'hidden') continue;
     const rect = el.getBoundingClientRect();

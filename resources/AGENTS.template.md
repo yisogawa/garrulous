@@ -6,11 +6,14 @@ This directory is one slide deck, managed with the `garrulous` CLI. Commands: `g
 |---|---|---|
 | `deck.html` | Page that shows the slides: deck title (`<title>`), slide order (iframes in `<main id="slides">`), viewer code | you: title, order (by hand or `garrulous move`); garrulous: the rest |
 | `slides/<id>.html` | One slide per file | you |
+| `notes/<id>.html` | Speaker notes of the slide (optional) | you |
 | `style.css`, `assets/` | CSS and files (images etc.) for this deck only | you |
 | `preset/` | The preset, a style reusable in other decks: `theme.css` (colors, fonts), `style.css` (other CSS), `templates/` (slide files that `garrulous add` copies), `assets/` | you |
 | `system/`, `AGENTS.md` | Base CSS, this guide | garrulous |
 
-Do not edit what garrulous manages: `garrulous update`, run after upgrading garrulous, overwrites it (your parts are kept). Change the look in the other CSS files. Precedence, regardless of selector specificity: `style.css` > `preset/style.css` > `preset/theme.css` > `system/`.
+Do not edit what garrulous manages: `garrulous update`, run after upgrading garrulous, overwrites it and converts slides and templates to the current format. Change the look in the other CSS files. Precedence, regardless of selector specificity: `style.css` > `preset/style.css` > `preset/theme.css` > `system/`.
+
+All text files are UTF-8.
 
 ## Workflow
 
@@ -28,17 +31,23 @@ Do not edit what garrulous manages: `garrulous update`, run after upgrading garr
   <h2>Heading</h2>
   <p>Content</p>
   <footer>Source</footer>
-  <aside class="notes" id="notes">Speaker notes</aside>
 </section>
 ```
 
 - Keep line 1 exactly as is; it loads all CSS files. Below it, an optional `<style>` and one `<section>` with one layout class.
-- Set the language on the section (`lang="ja"`); Japanese needs it to break lines between phrases.
-- `<footer>` (small text at the bottom) is optional. Speaker notes are not shown on the slide; keep the element last, even when empty.
+- Set the language on the section (e.g. `lang="ja"`).
+- `<footer>` (small text at the bottom) is optional.
 - Paths are relative to `slides/`: `../assets/x.png`, `../preset/assets/x.svg`. `url()` in CSS is relative to the CSS file.
 - A slide is 1920x1080 and scales with the window: size everything in `cqw` (1% of the slide width, 19.2px). Text sizes in cqw: body 2.6, h1 5.6, h2 3.8, h3 3, table and code block 2, minimum 1.25.
 - Slides are separate documents: `<style>` and `<script>` affect only their own slide. A slide's `<style>` ranks with `style.css`.
 - `class="bleed"` only silences the edge and overlap checks for an element and its contents; position it yourself. Elements without text or media are not edge-checked.
+
+Speaker notes are HTML too, with their own fixed line 1. CSS of slides does not apply to them.
+
+```html
+{{notes_header}}
+<p>Text</p>
+```
 
 | Layout | Content |
 |---|---|

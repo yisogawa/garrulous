@@ -25,11 +25,11 @@
 
   .item:hover .label > *, body.detail .item.current .label > * { color: #f1f3f5; }
   #stage, #notes, .splitter { display: none; }
-  :is(#stage, #notes) iframe { position: absolute; inset: 0; border: 0; color-scheme: light; opacity: 0; pointer-events: none; }
-  :is(#stage, #notes) iframe.loaded.shown { opacity: 1; }
-  #stage iframe { margin: auto; width: min(100cqw, calc(100cqh * 16 / 9)); height: min(100cqh, calc(100cqw * 9 / 16)); }
-  #notes iframe { width: 150%; height: 150%; transform: scale(calc(2 / 3)); transform-origin: 0 0; }
-  body:not(.dragging) #notes iframe.loaded.shown { pointer-events: auto; }
+  :is(#stage iframe, #notes object) { position: absolute; inset: 0; border: 0; opacity: 0; pointer-events: none; }
+  :is(#stage iframe, #notes object).loaded.shown { opacity: 1; }
+  #stage iframe { color-scheme: light; margin: auto; width: min(100cqw, calc(100cqh * 16 / 9)); height: min(100cqh, calc(100cqw * 9 / 16)); }
+  #notes object { width: 150%; height: 150%; transform: scale(calc(2 / 3)); transform-origin: 0 0; }
+  body:not(.dragging) #notes object.loaded.shown { pointer-events: auto; }
 
   body.overview .in-detail, body:not(.overview) .in-overview { display: none; }
 
@@ -77,10 +77,11 @@
   #position { font-size: 20px; }
   .hint { font-size: 13px; color: #8a919c; }
   #notes { position: relative; overflow: hidden; border-radius: 6px; background: #2a2f37; }
-  #notes iframe { width: 100%; height: 100%; }
-  iframe { position: absolute; inset: 0; border: 0; color-scheme: light; opacity: 0; pointer-events: none; }
-  iframe.loaded.shown { opacity: 1; }
-  #notes iframe.loaded.shown { pointer-events: auto; }
+  #notes object { width: 100%; height: 100%; }
+  iframe, object { position: absolute; inset: 0; border: 0; opacity: 0; pointer-events: none; }
+  iframe { color-scheme: light; }
+  :is(iframe, object).loaded.shown { opacity: 1; }
+  #notes object.loaded.shown { pointer-events: auto; }
   aside { display: flex; flex-direction: column; gap: 8px; }
   h2 { margin: 8px 0 0; font-size: 13px; font-weight: 600; color: #8a919c; }
   .view { position: relative; width: 480px; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 6px; background: #000; }
@@ -146,20 +147,30 @@
     window.addEventListener('blur', () => setTimeout(() => document.activeElement && document.activeElement.blur()));
   }
   function renderPresenter({ current }) {
-    showPane(document.getElementById('notes'), current, '#notes');
-    showPane(document.getElementById('now'), current, '');
-    showPane(document.getElementById('next'), current + 1, '');
+    showPane(document.getElementById('notes'), current, notesOf);
+    showPane(document.getElementById('now'), current, slideOf);
+    showPane(document.getElementById('next'), current + 1, slideOf);
     document.getElementById('position').textContent = (current + 1) + ' / ' + frames.length;
   }
-  function showPane(pane, index, hash) {
+  function slideOf(frame) {
+    const el = document.createElement('iframe');
+    el.src = frame.src;
+    return el;
+  }
+  function notesOf(frame) {
+    const el = document.createElement('object');
+    el.type = 'text/html';
+    el.data = frame.src.replace(/^.*\//, 'notes/');
+    return el;
+  }
+  function showPane(pane, index, create) {
     const cached = new Map([...pane.children].map(el => [Number(el.dataset.index), el]));
     cached.forEach((el, i) => { if (Math.abs(i - index) > 1) el.remove(); });
     for (const i of [index, index + 1, index - 1]) {
       if (!frames[i] || cached.has(i)) continue;
-      const el = document.createElement('iframe');
+      const el = create(frames[i]);
       el.dataset.index = i;
       el.addEventListener('load', () => el.classList.add('loaded'));
-      el.src = frames[i].src + hash;
       pane.append(el);
     }
     for (const el of pane.children) el.classList.toggle('shown', Number(el.dataset.index) === index);
@@ -186,8 +197,8 @@
   function render() {
     thumbs.forEach((t, k) => t.classList.toggle('current', k === current));
     if (mode !== 'overview' && thumbs.length) {
-      showPane(stage, current, '');
-      showPane(notes, current, '#notes');
+      showPane(stage, current, slideOf);
+      showPane(notes, current, notesOf);
       open.href = frames[current].src;
     }
     if (mode !== 'present' && thumbs[current]) thumbs[current].scrollIntoView({ block: 'nearest' });

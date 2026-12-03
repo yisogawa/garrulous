@@ -74,19 +74,3 @@
 
 .row { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2cqw; }
 .stack { display: flex; flex-direction: column; gap: 1cqw; }
-
-:root:has(#notes:target) body { width: 100%; height: 100%; }
-.slide .notes:target {
-  display: block;
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  overflow: auto;
-  padding: 24px;
-  --tone-text: var(--primary-border);
-  --neutral-subtle: #343a44;
-  --neutral-muted: var(--neutral-border);
-  background: #2a2f37;
-  color: #eceff1;
-  font-size: 24px;
-}

@@ -1,4 +1,4 @@
-use crate::support::Sandbox;
+use crate::support::{NOTES_HEADER, Sandbox};
 use std::fs;
 
 #[test]
@@ -121,6 +121,9 @@ fn static_check_finds_broken_references() {
         "<!-- <img src=\"no.png\"> --><img src=\"../assets/my%20image.svg\" alt=\"\">",
     );
     assert!(s.issues(&["check", "--static"]).is_empty());
+    fs::write(s.path("notes/title.html"), b"\x82\xa0").unwrap();
+    assert_eq!(s.issues(&["check", "--static"]), ["encoding-invalid"]);
+    fs::remove_file(s.path("notes/title.html")).unwrap();
     s.write_slide(
         "title",
         "<img src=\"no.png\" alt=\"\"><p class=\"typo\">x</p>",
@@ -150,6 +153,63 @@ fn update_restores_owned_files_only() {
     assert_eq!(s.read("style.css"), "/* mine */");
     assert_eq!(s.read("deck.html"), deck);
     assert_eq!(s.ids(), ["title", "one"]);
+}
+
+#[test]
+fn notes_follow_their_slides() {
+    let s = Sandbox::new("notes-follow");
+    s.write("notes/title.html", &format!("{NOTES_HEADER}\nHello"));
+    s.ok(&["rename", "title", "intro"]);
+    assert!(!s.path("notes/title.html").exists());
+    assert_eq!(s.read("notes/intro.html"), format!("{NOTES_HEADER}\nHello"));
+    s.write("notes/other.html", "Other");
+    assert_eq!(
+        s.issues(&["check", "--static"]),
+        ["header-modified", "notes-orphan"]
+    );
+    s.fail(&["rename", "intro", "other"], 2);
+    assert!(s.path("slides/intro.html").exists());
+    s.ok(&["remove", "intro", "--keep-file"]);
+    assert!(s.path("notes/intro.html").exists());
+    s.ok(&["add", "intro"]);
+    s.ok(&["remove", "intro"]);
+    assert!(!s.path("notes/intro.html").exists());
+    assert_eq!(s.read("notes/other.html"), "Other");
+}
+
+#[test]
+fn update_moves_notes_out_of_slides() {
+    let s = Sandbox::new("update-notes");
+    let template = s.read("preset/templates/content.html");
+    let with_notes = |text: &str| {
+        template.replace(
+            "</section>",
+            &format!("  <aside class=\"notes\" id=\"notes\">{text}</aside>\n</section>"),
+        )
+    };
+    s.write("preset/templates/content.html", &with_notes(""));
+    s.write("slides/title.html", &with_notes("<p>Hello</p>"));
+    assert!(
+        s.issues(&["check", "--static"])
+            .contains(&"notes-inline".to_string())
+    );
+    s.write("notes/title.html", "Existing");
+    s.write("system/base.css", "changed");
+    assert!(s.fail(&["update"], 3).contains("notes/title.html"));
+    assert_eq!(s.read("notes/title.html"), "Existing");
+    assert_eq!(s.read("system/base.css"), "changed");
+    fs::remove_file(s.path("notes/title.html")).unwrap();
+    s.ok(&["update", "--dry-run"]);
+    assert!(!s.path("notes/title.html").exists());
+    s.ok(&["update"]);
+    assert_eq!(
+        s.read("notes/title.html"),
+        format!("{NOTES_HEADER}\n<p>Hello</p>\n")
+    );
+    assert_eq!(s.read("slides/title.html"), template);
+    assert_eq!(s.read("preset/templates/content.html"), template);
+    assert!(s.issues(&["check", "--static"]).is_empty());
+    assert_eq!(s.ok(&["update"])["updated"].as_array().unwrap().len(), 0);
 }
 
 #[cfg(unix)]
@@ -219,8 +279,16 @@ fn preset_replacement_survives_letter_case_changes() {
 fn notes_and_listings_are_exported() {
     let s = Sandbox::new("notes");
     s.write_slide("title", "<p>x</p>");
+    s.ok(&["add", "two"]);
+    s.write(
+        "notes/title.html",
+        &format!("{NOTES_HEADER}\n<p>A</p>\n\n<ul><li>b &lt; c</li></ul>\n"),
+    );
     s.ok(&["export", "notes"]);
-    assert!(s.read("dist/notes.md").contains("Notes of title"));
+    assert_eq!(
+        s.read("dist/notes.md"),
+        "## 1. title - title\n\nA\n\n- b < c\n\n## 2. two - Heading\n\n_No notes._\n"
+    );
     assert!(
         !s.ok(&["templates"])["templates"]
             .as_array()

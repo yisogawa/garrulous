@@ -96,18 +96,18 @@ enum Command {
         )]
         before: Option<String>,
     },
-    #[command(about = "Rename a slide and its file, keeping its position")]
+    #[command(about = "Rename a slide, its file and its notes, keeping its position")]
     Rename {
         #[arg(help = "Slide to rename (id or number)")]
         id: String,
         #[arg(help = "New id (lowercase letters, digits, hyphens)")]
         new_id: String,
     },
-    #[command(about = "Remove a slide from deck.html and delete its file")]
+    #[command(about = "Remove a slide from deck.html and delete its file and notes")]
     Remove {
         #[arg(help = "Slide to remove (id or number)")]
         id: String,
-        #[arg(long, help = "Keep the slide file")]
+        #[arg(long, help = "Keep the slide file and notes")]
         keep_file: bool,
     },
     #[command(about = "List slides (order, layout, heading)")]
@@ -129,7 +129,9 @@ enum Command {
         #[arg(long = "static", help = "Run only static checks without a browser")]
         static_only: bool,
     },
-    #[command(about = "Update tool-owned files (deck.html viewer, system CSS, AGENTS.md)")]
+    #[command(
+        about = "Update tool-owned files (deck.html viewer, system CSS, AGENTS.md) and the format of slides and templates"
+    )]
     Update {
         #[arg(long, help = "Only list the files that would change")]
         dry_run: bool,

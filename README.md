@@ -69,7 +69,8 @@ To share a deck, export it to PDF or hand over the whole directory.
 | `system/`, `AGENTS.md` | Files managed by garrulous |
 | `dist/` | Exported PDF and images. Safe to delete |
 
-After updating garrulous, run `garrulous update` in each deck to refresh `system/`, `AGENTS.md` and the screen of `deck.html`. Other files, and the title and slide order in `deck.html`, stay unchanged. Keeping decks under version control such as Git is recommended.
+After updating garrulous, run `garrulous update` in each deck to refresh `system/`, `AGENTS.md` and the screen of `deck.html`, and to convert slides and templates to the current format.
+Keeping decks under version control such as Git is recommended.
 
 ### `~/.garrulous/`
 
