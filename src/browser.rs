@@ -20,11 +20,11 @@ pub enum ImageFormat {
 }
 
 const CANDIDATES: &[&str] = &[
-    "chromium",
-    "chromium-browser",
     "google-chrome",
     "google-chrome-stable",
     "chrome",
+    "chromium",
+    "chromium-browser",
     "microsoft-edge",
     "microsoft-edge-stable",
     "msedge",

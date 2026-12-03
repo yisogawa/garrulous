@@ -3,6 +3,7 @@
 ## 0.2.0
 
 - Add `rename`.
+- Prefer Google Chrome over Chromium on Linux.
 
 ## 0.1.1
 
