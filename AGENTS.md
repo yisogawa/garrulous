@@ -8,3 +8,4 @@ A CLI that generates HTML slides, designed to be used by AI.
 - When verifying behavior, point `GARRULOUS_HOME` at a scratch area and leave the real `~/.garrulous` untouched.
 - CLI output and generated artifacts are in English. Use only ASCII in CLI output messages.
 - Errors state the cause and, unless obvious, the next action after `->`.
+- Before a release, download the `test-output-*` artifacts of the CI run for the release commit, and look at the exported images and PDFs of every OS.
