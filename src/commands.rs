@@ -181,7 +181,11 @@ pub fn update(project: &Project, dry_run: bool) -> Result<Output> {
         }
         for (rel, contents) in &owned {
             let path = project.root.join(rel);
-            if changed.contains(&rel) || !path.exists() {
+            if rel == Path::new(DECK_FILE) {
+                if changed.contains(&rel) {
+                    project.write_deck(contents)?;
+                }
+            } else if changed.contains(&rel) || !path.exists() {
                 write_file(&path, contents)?;
             }
         }

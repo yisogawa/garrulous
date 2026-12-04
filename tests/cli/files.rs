@@ -1,5 +1,6 @@
 use crate::support::{NOTES_HEADER, Sandbox};
 use std::fs;
+use std::io::Read;
 
 #[test]
 fn init_creates_a_clean_deck() {
@@ -107,6 +108,55 @@ fn concurrent_adds_are_all_registered() {
         assert!(child.wait().unwrap().success());
     }
     assert_eq!(s.ids().len(), 13);
+}
+
+#[test]
+fn open_readers_keep_a_whole_deck() {
+    let s = Sandbox::new("open-readers");
+    let before = s.read("deck.html");
+    let mut reader = fs::File::open(s.path("deck.html")).unwrap();
+    s.ok(&["add", "one"]);
+    let mut seen = String::new();
+    reader.read_to_string(&mut seen).unwrap();
+    assert!(seen == before);
+    assert_eq!(s.ids(), ["title", "one"]);
+
+    s.write(
+        "deck.html",
+        &s.read("deck.html").replace("</body>", "<p></p></body>"),
+    );
+    let before = s.read("deck.html");
+    let mut reader = fs::File::open(s.path("deck.html")).unwrap();
+    s.ok(&["update"]);
+    let mut seen = String::new();
+    reader.read_to_string(&mut seen).unwrap();
+    assert!(seen == before);
+    assert!(s.read("deck.html") != before);
+    assert!(
+        fs::read_dir(&s.deck).unwrap().all(|entry| entry
+            .unwrap()
+            .path()
+            .extension()
+            .is_none_or(|x| x != "tmp"))
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn replacing_the_deck_keeps_links_and_permissions() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let s = Sandbox::new("replace-deck");
+    let real = s.root.join("real.html");
+    fs::rename(s.path("deck.html"), &real).unwrap();
+    symlink(&real, s.path("deck.html")).unwrap();
+    fs::set_permissions(&real, fs::Permissions::from_mode(0o640)).unwrap();
+    s.ok(&["add", "one"]);
+    assert!(s.path("deck.html").is_symlink());
+    assert_eq!(
+        fs::metadata(&real).unwrap().permissions().mode() & 0o777,
+        0o640
+    );
+    assert_eq!(s.ids(), ["title", "one"]);
 }
 
 #[test]

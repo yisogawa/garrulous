@@ -109,8 +109,10 @@ impl Project {
         self.write_deck(deck)
     }
 
-    pub fn write_deck(&self, deck: String) -> Result<()> {
-        write_file(&self.path(DECK_FILE), deck)
+    pub fn write_deck(&self, deck: impl AsRef<[u8]>) -> Result<()> {
+        let path = self.path(DECK_FILE);
+        replace_file(&path, deck.as_ref())
+            .with_context(|| format!("cannot write: {}", shown(&path)))
     }
 
     pub fn lock(&self) -> Result<Lock> {
@@ -481,6 +483,45 @@ pub fn write_file(path: &Path, contents: impl AsRef<[u8]>) -> Result<()> {
     std::fs::write(path, contents).with_context(|| format!("cannot write: {}", shown(path)))
 }
 
+fn replace_file(path: &Path, contents: &[u8]) -> std::io::Result<()> {
+    let target = path.canonicalize()?;
+    std::fs::OpenOptions::new().write(true).open(&target)?;
+    let permissions = std::fs::metadata(&target)?.permissions();
+    let temp = target.with_file_name(format!(".{DECK_FILE}.{}.tmp", std::process::id()));
+    let result = std::fs::write(&temp, contents)
+        .and_then(|()| std::fs::set_permissions(&temp, permissions))
+        .and_then(|()| rename_over(&temp, &target));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    result
+}
+
+#[cfg(unix)]
+fn rename_over(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::rename(from, to)
+}
+
+#[cfg(windows)]
+fn rename_over(from: &Path, to: &Path) -> std::io::Result<()> {
+    const ERROR_ACCESS_DENIED: i32 = 5;
+    const ERROR_SHARING_VIOLATION: i32 = 32;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        match std::fs::rename(from, to) {
+            Err(error)
+                if matches!(
+                    error.raw_os_error(),
+                    Some(ERROR_ACCESS_DENIED | ERROR_SHARING_VIOLATION)
+                ) && std::time::Instant::now() < deadline =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(15));
+            }
+            result => return result,
+        }
+    }
+}
+
 pub fn remove_file(path: &Path) -> Result<()> {
     std::fs::remove_file(path).with_context(|| format!("cannot remove: {}", shown(path)))
 }
@@ -505,8 +546,11 @@ pub struct Lock(#[allow(dead_code)] std::fs::File);
 fn lock(root: &Path) -> std::io::Result<Lock> {
     use std::os::fd::AsRawFd;
     let file = std::fs::File::open(root)?;
-    unsafe {
-        libc::flock(file.as_raw_fd(), libc::LOCK_EX);
+    while unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) } != 0 {
+        let error = std::io::Error::last_os_error();
+        if error.kind() != std::io::ErrorKind::Interrupted {
+            return Err(error);
+        }
     }
     Ok(Lock(file))
 }
