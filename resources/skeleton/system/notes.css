@@ -2,7 +2,7 @@
 
 body {
   margin: 0;
-  padding: 24px;
+  padding: 24px 24px 24px 36px;
   background: #2a2f37;
   color: #eceff1;
   font: 24px/1.5 "Noto Sans CJK JP", "Noto Sans JP", "Hiragino Sans", "Yu Gothic UI", "Meiryo", system-ui, sans-serif;

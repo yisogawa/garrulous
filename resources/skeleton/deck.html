@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{title}}</title>
 <style>
-  :root { color-scheme: dark; }
+  :root { color-scheme: dark; --panel: #21252c; }
   * { box-sizing: border-box; }
   html, body { margin: 0; background: #14161a; color: #d6d9de; font-family: system-ui, "Noto Sans CJK JP", sans-serif; }
   header { display: flex; align-items: baseline; gap: 16px; padding: 20px 28px 4px; flex-wrap: wrap; }
@@ -17,38 +17,47 @@
   #slides { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 36px 20px; padding: 16px 28px 40px; }
   .item { margin: 0; cursor: pointer; scroll-margin: 8px; }
   .thumb { position: relative; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; background: #000; outline: 1px solid #2a2f37; }
-  .item:hover .thumb, body.detail .item.current .thumb { outline: 3px solid #5b8def; outline-offset: 3px; }
-  .thumb iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; }
+  .item:hover .thumb { outline: 3px solid #5b8def; outline-offset: 3px; }
+  .thumb iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; color-scheme: light; pointer-events: none; }
   .label { display: flex; align-items: baseline; gap: 8px; padding: 9px 2px 0; line-height: 1.3; color: #8a919c; font-size: 12px; }
   .label .number { flex: none; color: #c5cad3; font-weight: 700; font-variant-numeric: tabular-nums; }
   .label .name { overflow-wrap: anywhere; }
 
   .item:hover .label > *, body.detail .item.current .label > * { color: #f1f3f5; }
   #stage, #notes, .splitter { display: none; }
-  :is(#stage iframe, #notes object) { position: absolute; inset: 0; border: 0; opacity: 0; pointer-events: none; }
-  :is(#stage iframe, #notes object).loaded.shown { opacity: 1; }
-  #stage iframe { color-scheme: light; margin: auto; width: min(100cqw, calc(100cqh * 16 / 9)); height: min(100cqh, calc(100cqw * 9 / 16)); }
-  #notes object { width: 150%; height: 150%; transform: scale(calc(2 / 3)); transform-origin: 0 0; }
+  #notes object { position: absolute; inset: 0; border: 0; opacity: 0; pointer-events: none; }
+  #notes object.loaded.shown { opacity: 1; }
+  body.detail .thumb:has(.staged) { background: none; outline: none; }
+  body.detail .item.current .thumb { display: grid; place-items: center; background: none; outline: none; }
+  body.detail .item.current .thumb::before { counter-reset: page var(--page); content: counter(page); color: #f1f3f5; font-size: 32px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  body.detail .item.current .thumb iframe:not(.staged) { visibility: hidden; }
+  body.detail .item.current { position: relative; margin: -8px -20px -8px -10px; padding: 8px 20px 8px 10px; border-radius: 10px 0 0 10px; background: var(--panel); cursor: default; }
+  body.detail .item.current::after { content: ""; position: absolute; right: 0; top: -10px; bottom: -10px; width: 10px; pointer-events: none; background: radial-gradient(circle at 0 0, transparent 9.5px, var(--panel) 10px) 0 0 / 10px 10px no-repeat, radial-gradient(circle at 0 100%, transparent 9.5px, var(--panel) 10px) 0 100% / 10px 10px no-repeat; }
+  :is(body.detail .thumb iframe.staged, body.present .thumb iframe) { position: fixed; inset: auto; left: var(--stage-x); top: var(--stage-y); width: var(--stage-w); height: var(--stage-h); z-index: 1; }
+  #notes object { width: calc(150% - 12px); height: 150%; transform: scale(calc(2 / 3)); transform-origin: 0 0; }
   body:not(.dragging) #notes object.loaded.shown { pointer-events: auto; }
 
   body.overview .in-detail, body:not(.overview) .in-overview { display: none; }
 
-  body.detail { display: grid; grid-template-columns: clamp(120px, var(--side, 240px), 50vw) 12px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) 12px clamp(40px, var(--notes, 160px), 60vh); height: 100vh; padding-bottom: 20px; overflow: hidden; }
-  body.detail header { grid-column: 1 / -1; padding-bottom: 12px; }
-  body.detail #slides { display: flex; flex-direction: column; gap: 16px; grid-row: 2 / -1; padding: 8px 20px 8px 28px; overflow-y: auto; scrollbar-width: thin; }
-  body.detail .item { flex: none; }
+  body.detail { --gap: 20px; display: grid; grid-template-columns: clamp(120px, var(--side, 240px), 50vw) var(--gap) minmax(0, 1fr) var(--gap); grid-template-rows: auto minmax(0, 1fr) var(--gap) clamp(40px, var(--notes, 160px), 60vh); height: 100vh; overflow: hidden; }
+  body.detail::before { content: ""; grid-area: 2 / 2 / -1 / -1; background: var(--panel); }
+  body.detail header { grid-column: 1 / -1; padding-right: var(--gap); padding-bottom: 12px; }
+  body.detail #slides { display: flex; flex-direction: column; gap: 16px; grid-area: 2 / 1 / -1; padding: 8px 20px 30px 28px; overflow-y: auto; scrollbar-width: none; }
+  body.detail .item { flex: none; scroll-margin: 30px; }
   body.detail .label { padding-top: 7px; line-height: 1.15; }
-  body.detail #stage { display: block; grid-area: 2 / 3; position: relative; container-type: size; margin: 8px 28px 0 0; }
-  body.detail #notes { display: block; grid-area: 4 / 3; position: relative; overflow: hidden; margin-right: 28px; border-radius: 6px; background: #2a2f37; }
+  body.detail #stage { display: block; grid-area: 2 / 3; margin-top: var(--gap); }
+  body.detail #notes { display: block; grid-area: 4 / 3; position: relative; overflow: hidden; border-radius: 6px 6px 0 0; background: #2a2f37; }
   body.detail .splitter { display: block; touch-action: none; }
   body.detail .splitter:hover, body.dragging .splitter.active { background: linear-gradient(#5b8def, #5b8def) center / var(--line) no-repeat; }
   #side-splitter { --line: 2px 100%; grid-area: 2 / 2 / -1; cursor: col-resize; }
-  #notes-splitter { --line: 100% 2px; grid-area: 3 / 3; margin-right: 28px; cursor: row-resize; }
+  #notes-splitter { --line: 100% 2px; grid-area: 3 / 3; cursor: row-resize; }
   body.dragging { user-select: none; }
 
   body.present { overflow: hidden; background: #000; }
-  body.present :is(header, #slides) { display: none; }
-  body.present #stage { display: block; position: fixed; inset: 0; container-type: size; background: #000; }
+  body.present header { display: none; }
+  body.present #slides { position: fixed; inset: 0; z-index: 1; padding: 0; visibility: hidden; }
+  body.present .thumb iframe.staged { visibility: visible; }
+  body.present #stage { display: block; position: fixed; inset: 0; background: #000; }
 </style>
 </head>
 <body>
@@ -69,23 +78,23 @@
 <section id="notes"></section>
 <template id="presenter">
 <style>
-  :root { color-scheme: dark; }
+  :root { color-scheme: dark; --panel: #2a2f37; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: #14161a; color: #d6d9de; font-family: system-ui, "Noto Sans CJK JP", sans-serif; }
-  body { display: grid; grid-template-columns: 1fr 480px; grid-template-rows: auto 1fr; gap: 16px; padding: 16px; }
+  body { display: grid; grid-template-columns: 1fr 512px; grid-template-rows: auto 1fr; row-gap: 16px; padding: 16px; }
   header { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 24px; font-variant-numeric: tabular-nums; }
   #position { font-size: 20px; }
   .hint { font-size: 13px; color: #8a919c; }
-  #notes { position: relative; overflow: hidden; border-radius: 6px; background: #2a2f37; }
+  #notes { position: relative; overflow: hidden; border-radius: 10px 0 10px 10px; background: var(--panel); }
   #notes object { width: 100%; height: 100%; }
-  iframe, object { position: absolute; inset: 0; border: 0; opacity: 0; pointer-events: none; }
-  iframe { color-scheme: light; }
-  :is(iframe, object).loaded.shown { opacity: 1; }
-  #notes object.loaded.shown { pointer-events: auto; }
-  aside { display: flex; flex-direction: column; gap: 8px; }
-  h2 { margin: 8px 0 0; font-size: 13px; font-weight: 600; color: #8a919c; }
-  .view { position: relative; width: 480px; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 6px; background: #000; }
-  .view iframe { width: 1920px; height: 1080px; transform: scale(.25); transform-origin: 0 0; }
+  iframe, object { position: absolute; inset: 0; border: 0; visibility: hidden; }
+  #notes object.loaded.now, iframe.loaded:is(.now, .next) { visibility: visible; }
+  aside { position: relative; display: grid; grid-template: auto auto / 480px; align-content: start; gap: 32px; padding: 16px; }
+  aside::before { content: ""; position: absolute; grid-area: 1 / 1 / 2 / 2; inset: -16px; border-radius: 0 10px 10px 0; background: var(--panel); }
+  aside::after { content: ""; position: absolute; grid-area: 1 / 1 / 2 / 2; left: -16px; top: calc(100% + 16px); width: 10px; height: 10px; background: radial-gradient(circle at 100% 100%, transparent 9.5px, var(--panel) 10px); }
+  .view { position: relative; width: 480px; aspect-ratio: 16 / 9; border-radius: 6px; background: #000; }
+  iframe { grid-area: 1 / 1 / 2 / 2; width: 1920px; height: 1080px; border-radius: 24px; color-scheme: light; pointer-events: none; transform: scale(.25); transform-origin: 0 0; }
+  iframe.next { grid-area: 2 / 1 / 3 / 2; }
 </style>
 <header>
   <span id="position"></span>
@@ -93,21 +102,21 @@
 </header>
 <div id="notes"></div>
 <aside>
-  <h2>Current</h2>
-  <div class="view" id="now"></div>
-  <h2>Next</h2>
-  <div class="view" id="next"></div>
+  <div class="view"></div>
+  <div class="view"></div>
 </aside>
 </template>
 <script>
 (() => {
   const root = document.getElementById('slides');
   const frames = [...root.querySelectorAll('iframe')];
+  const presented = new Map();
   if (location.hash === '#presenter' && window.opener) { runPresenter(); return; }
   document.querySelector('h1').textContent = document.title;
   const thumbs = frames.map((f, i) => {
     const item = document.createElement('figure');
     item.className = 'item';
+    item.style.setProperty('--page', i + 1);
     const thumb = document.createElement('div');
     thumb.className = 'thumb';
     const label = document.createElement('figcaption');
@@ -119,9 +128,12 @@
       span.textContent = text;
       label.append(span);
     });
+    f.addEventListener('load', () => { f.classList.add('loaded'); if (mode !== 'overview') stageFrame(); });
+    f.scrolling = 'no';
     f.replaceWith(item);
     thumb.appendChild(f);
     item.append(thumb, label);
+    f.loading = 'eager';
     item.addEventListener('click', () => openDetail(i));
     return item;
   });
@@ -147,14 +159,27 @@
     window.addEventListener('blur', () => setTimeout(() => document.activeElement && document.activeElement.blur()));
   }
   function renderPresenter({ current }) {
-    showPane(document.getElementById('notes'), current, notesOf);
-    showPane(document.getElementById('now'), current, slideOf);
-    showPane(document.getElementById('next'), current + 1, slideOf);
+    const pages = [frames[current], frames[current + 1]].map(loadPage);
+    document.querySelectorAll('.now, .next').forEach(el => el.classList.remove('now', 'next'));
+    pages.forEach((page, k) => page && page.forEach(el => el.classList.add(k ? 'next' : 'now')));
     document.getElementById('position').textContent = (current + 1) + ' / ' + frames.length;
+  }
+  function loadPage(frame) {
+    if (!frame) return null;
+    if (!presented.has(frame)) {
+      const slide = slideOf(frame), note = notesOf(frame);
+      for (const el of [slide, note]) el.addEventListener('load', () => el.classList.add('loaded'));
+      slide.addEventListener('load', () => loadPage(frames.find(f => !presented.has(f))));
+      presented.set(frame, [slide, note]);
+      document.querySelector('aside').append(slide);
+      document.getElementById('notes').append(note);
+    }
+    return presented.get(frame);
   }
   function slideOf(frame) {
     const el = document.createElement('iframe');
     el.src = frame.src;
+    el.scrolling = 'no';
     return el;
   }
   function notesOf(frame) {
@@ -163,17 +188,19 @@
     el.data = frame.src.replace(/^.*\//, 'notes/');
     return el;
   }
-  function showPane(pane, index, create) {
-    const cached = new Map([...pane.children].map(el => [Number(el.dataset.index), el]));
-    cached.forEach((el, i) => { if (Math.abs(i - index) > 1) el.remove(); });
-    for (const i of [index, index + 1, index - 1]) {
+  function showNotes() {
+    const cached = new Set([...notes.children].map(el => Number(el.dataset.index)));
+    for (const i of [current, current + 1, current - 1]) {
       if (!frames[i] || cached.has(i)) continue;
-      const el = create(frames[i]);
+      const el = notesOf(frames[i]);
       el.dataset.index = i;
       el.addEventListener('load', () => el.classList.add('loaded'));
-      pane.append(el);
+      notes.append(el);
     }
-    for (const el of pane.children) el.classList.toggle('shown', Number(el.dataset.index) === index);
+    for (const el of [...notes.children]) {
+      el.classList.toggle('shown', Number(el.dataset.index) === current);
+      if (Math.abs(Number(el.dataset.index) - current) > 1) el.remove();
+    }
   }
 
   function presenterOpen() { return presenter && !presenter.closed; }
@@ -190,6 +217,7 @@
     render();
   }
   function setMode(next) {
+    if (mode === 'overview') for (const f of frames) f.classList.remove('staged');
     mode = next;
     document.body.className = mode;
     render();
@@ -197,13 +225,24 @@
   function render() {
     thumbs.forEach((t, k) => t.classList.toggle('current', k === current));
     if (mode !== 'overview' && thumbs.length) {
-      showPane(stage, current, slideOf);
-      showPane(notes, current, notesOf);
+      stageFrame();
+      if (mode === 'detail') showNotes();
       open.href = frames[current].src;
     }
     if (mode !== 'present' && thumbs[current]) thumbs[current].scrollIntoView({ block: 'nearest' });
     history.replaceState(null, '', location.href.replace(/#.*$/, '') + (mode === 'overview' ? '' : '#' + (current + 1)));
     syncPresenter();
+  }
+  function stageFrame() {
+    const target = frames[current];
+    const held = !target.matches('.loaded') && frames.find(f => f.matches('.loaded.staged'));
+    for (const f of frames) f.classList.toggle('staged', f === (held || target));
+  }
+  function placeStage() {
+    const { left, top, width, height } = stage.getBoundingClientRect();
+    const w = Math.min(width, height * 16 / 9), h = w * 9 / 16;
+    Object.entries({ x: left + (width - w) / 2, y: top + (height - h) / 2, w, h })
+      .forEach(([key, value]) => document.body.style.setProperty('--stage-' + key, value + 'px'));
   }
   function openDetail(i) {
     show(i);
@@ -274,8 +313,9 @@
     });
   }
 
-  makeSplitter('side-splitter', '--side', (e) => e.clientX - 6);
-  makeSplitter('notes-splitter', '--notes', (e) => window.innerHeight - e.clientY - 26);
+  makeSplitter('side-splitter', '--side', (e) => e.clientX - 10);
+  makeSplitter('notes-splitter', '--notes', (e) => window.innerHeight - e.clientY - 10);
+  new ResizeObserver(placeStage).observe(stage);
   releaseFrameFocus();
   document.addEventListener('keydown', onKey);
   window.addEventListener('message', (e) => {
