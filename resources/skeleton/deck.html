@@ -85,6 +85,10 @@
   header { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 24px; font-variant-numeric: tabular-nums; }
   #position { font-size: 20px; }
   .hint { font-size: 13px; color: #8a919c; }
+  .timer { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+  #elapsed { font-size: 24px; color: #f1f3f5; }
+  button { background: #2a2f37; color: #f1f3f5; border: 1px solid #3a404a; border-radius: 6px; padding: 6px 14px; font: inherit; font-size: 13px; cursor: pointer; }
+  button:hover { background: #343a44; }
   #notes { position: relative; overflow: hidden; border-radius: 10px 0 10px 10px; background: var(--panel); }
   #notes object { width: 100%; height: 100%; }
   iframe, object { position: absolute; inset: 0; border: 0; visibility: hidden; }
@@ -99,6 +103,10 @@
 <header>
   <span id="position"></span>
   <span class="hint">← → navigate · Esc end presentation</span>
+  <div class="timer">
+    <span id="elapsed"></span>
+    <button type="button" id="reset" tabindex="-1">Reset</button>
+  </div>
 </header>
 <div id="notes"></div>
 <aside>
@@ -153,7 +161,25 @@
       window.opener.postMessage({ key: e.key }, '*');
     });
     releaseFrameFocus();
+    runTimer();
     window.opener.postMessage({ ready: true }, '*');
+  }
+  function runTimer() {
+    const elapsed = document.getElementById('elapsed');
+    const pad = (n) => String(n).padStart(2, '0');
+    let start, timeout;
+    const tick = () => {
+      const ms = performance.now() - start, s = Math.floor(ms / 1000);
+      elapsed.textContent = Math.floor(s / 3600) + ':' + pad(Math.floor(s / 60) % 60) + ':' + pad(s % 60);
+      timeout = setTimeout(tick, 1000 - ms % 1000);
+    };
+    const restart = () => {
+      clearTimeout(timeout);
+      start = performance.now();
+      tick();
+    };
+    document.getElementById('reset').addEventListener('click', (e) => { e.currentTarget.blur(); restart(); });
+    restart();
   }
   function releaseFrameFocus() {
     window.addEventListener('blur', () => setTimeout(() => document.activeElement && document.activeElement.blur()));
