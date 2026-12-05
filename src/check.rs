@@ -7,10 +7,11 @@ use std::path::Path;
 use std::sync::LazyLock;
 
 use crate::browser::Session;
+use crate::html;
 use crate::project::{
     ASSETS_DIR, DECK_FILE, Entry, HEADER, NOTES_DIR, NOTES_HEADER, PRESET_DIR, Project, SLIDES_DIR,
-    STYLE_FILE, SYSTEM_DIR, decode_entities, extract_notes, html_stems, notes_file, percent_decode,
-    shown, slide_meta, slide_sections, validate_name, walk_files, without_comments,
+    STYLE_FILE, SYSTEM_DIR, extract_notes, html_stems, notes_file, percent_decode, shown,
+    slide_meta, slide_sections, validate_name, walk_files,
 };
 
 #[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq)]
@@ -41,17 +42,8 @@ pub struct Report {
     pub issues: Vec<Issue>,
 }
 
-static IMG_SRC_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"(?is)<img\b[^>]*?\ssrc\s*=\s*["']([^"']*)["']"#).unwrap());
-
 static CLASS_SELECTOR_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\.([\p{L}_-][\p{L}\p{N}_-]*)").unwrap());
-static EMBEDDED_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?is)<style\b[^>]*>.*?</style>|<script\b[^>]*>.*?</script>").unwrap()
-});
-static TAG_CLASS_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?is)<[a-z][^<>]*?\sclass\s*=\s*(?:"([^"]*)"|'([^']*)')"#).unwrap()
-});
 
 struct SlideRef<'a> {
     file: &'a str,
@@ -241,34 +233,27 @@ fn defined_classes(project: &Project) -> BTreeSet<String> {
         .collect()
 }
 
-fn markup(html: &str) -> String {
-    EMBEDDED_RE
-        .replace_all(&without_comments(html), "")
-        .into_owned()
-}
-
 fn missing_images(html: &str, exists: impl Fn(&str) -> bool) -> Vec<String> {
-    IMG_SRC_RE
-        .captures_iter(&markup(html))
-        .map(|c| c[1].trim().to_string())
+    html::select(html, "img")
+        .iter()
+        .filter_map(|img| img.attr("src"))
+        .map(|src| src.trim().to_string())
         .filter(|src| {
-            let local = decode_entities(src);
-            let local = local.split(['?', '#']).next().unwrap_or_default();
+            let local = src.split(['?', '#']).next().unwrap_or_default();
             !src.is_empty() && !is_remote(src) && !exists(&percent_decode(local))
         })
         .collect()
 }
 
 fn undefined_classes(html: &str, defined: &BTreeSet<String>) -> BTreeSet<String> {
-    let visible = without_comments(html);
-    let local: BTreeSet<String> = EMBEDDED_RE
-        .find_iter(&visible)
-        .flat_map(|m| class_selectors(m.as_str()).collect::<Vec<_>>())
+    let local: BTreeSet<String> = html::select(html, "style")
+        .into_iter()
+        .flat_map(|style| class_selectors(&html[style.inner]).collect::<Vec<_>>())
         .collect();
-    TAG_CLASS_RE
-        .captures_iter(&markup(html))
-        .filter_map(|c| c.get(1).or(c.get(2)))
-        .flat_map(|m| m.as_str().split_whitespace())
+    let elements = html::select(html, "[class]");
+    elements
+        .iter()
+        .flat_map(|element| element.classes())
         .filter(|class| !["slide", "bleed"].contains(class))
         .filter(|class| !class.starts_with("layout-") && !class.starts_with("language-"))
         .filter(|class| !defined.contains(*class) && !local.contains(*class))
@@ -293,7 +278,7 @@ fn check_slide(project: &Project, entry: &Entry, classes: &BTreeSet<String>, rep
             format!("line 1 must be the fixed header: {HEADER}"),
         );
     }
-    match slide_sections(&markup(&html)).len() {
+    match slide_sections(&html).len() {
         1 => {}
         0 => report.add(
             Severity::Error,
@@ -478,9 +463,16 @@ mod tests {
     }
 
     #[test]
+    fn image_paths_are_decoded() {
+        let html = r#"<img src="a&mdash;b.png"><img src="c&#8212;d.png"><img src="e&#38;f.png">"#;
+        let found = ["a\u{2014}b.png", "c\u{2014}d.png", "e&f.png"];
+        assert!(missing_images(html, |s| found.contains(&s)).is_empty());
+    }
+
+    #[test]
     fn sections_in_comments_are_not_counted() {
         let html = r#"<!-- <section class="slide"> --><section class="slide layout-content"><section class="slide-inner">"#;
-        assert_eq!(slide_sections(&markup(html)).len(), 1);
+        assert_eq!(slide_sections(html).len(), 1);
     }
 
     #[test]

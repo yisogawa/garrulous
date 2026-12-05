@@ -1,6 +1,7 @@
 mod browser;
 mod check;
 mod commands;
+mod html;
 mod preset;
 mod project;
 mod skeleton;

@@ -308,9 +308,10 @@ fn register(
     let html =
         std::fs::read_to_string(&path).with_context(|| format!("cannot read: {}", shown(&path)))?;
     project.insert_entry(id, after)?;
+    let layout = slide_meta(&html).layout;
     Ok(Output::ok(
         format!("registered existing file: {file} (slide {})", index + 1),
-        json!({ "ok": true, "id": id, "file": file, "index": index + 1, "template": null, "layout": slide_meta(&html).layout }),
+        json!({ "ok": true, "id": id, "file": file, "index": index + 1, "template": null, "layout": layout }),
     ))
 }
 
@@ -447,7 +448,7 @@ pub fn rename_slide(project: &Project, id: &str, new_id: &str) -> Result<Output>
             notes_file(new_id)
         )));
     }
-    project::rename_entries(&mut deck, old_file, new_id)?;
+    project::rename_entries(&mut deck, entry, new_id);
     let mut moves = vec![];
     if moves_file {
         moves.push((old_path, new_path));

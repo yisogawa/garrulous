@@ -1,7 +1,8 @@
 use anyhow::{Context, Result, anyhow, bail};
-use regex::Regex;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
+
+use crate::html::{self, Element};
 
 pub const HEADER: &str =
     r#"<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="../system/main.css">"#;
@@ -16,34 +17,6 @@ pub const PRESET_DIR: &str = "preset";
 pub const TEMPLATES_DIR: &str = "preset/templates";
 pub const STYLE_FILE: &str = "style.css";
 
-const SLIDES_CLOSE: &str = "</main>";
-
-static SLIDES_OPEN_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"(?is)<main\b[^>]*\bid\s*=\s*["']slides["'][^>]*>"#).unwrap());
-static IFRAME_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?is)<iframe\b[^>]*?\bsrc\s*=\s*["']([^"']+)["'][^>]*>\s*</iframe>"#).unwrap()
-});
-static TITLE_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?is)<title\b[^>]*>(.*?)</title>").unwrap());
-static SECTION_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"(?is)<section\b([^>]*)>"#).unwrap());
-static CLASS_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"(?is)(?:^|\s)class\s*=\s*["']([^"']*)["']"#).unwrap());
-static HEADING_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?is)<(h1|h2|blockquote)\b[^>]*>(.*?)</(?:h1|h2|blockquote)>"#).unwrap()
-});
-static COMMENT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)<!--.*?-->").unwrap());
-static NOTES_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?is)\s*<aside\b[^>]*\bclass="notes"[^>]*>(.*?)</aside>"#).unwrap()
-});
-static BREAK_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?is)<br\s*/?>|</(?:p|div|li|h[1-6]|ul|ol)>").unwrap());
-static LIST_ITEM_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)<li\b[^>]*>").unwrap());
-static TAG_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)<[^>]*>").unwrap());
-static FILE_NAME_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^[A-Za-z0-9][A-Za-z0-9._-]*$").unwrap());
-static NAME_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z0-9][a-z0-9-]*$").unwrap());
-
 pub struct Project {
     pub root: PathBuf,
 }
@@ -51,8 +24,7 @@ pub struct Project {
 #[derive(Debug, Clone)]
 pub struct Entry {
     pub src: String,
-    pub start: usize,
-    pub end: usize,
+    outer: Range<usize>,
 }
 
 impl Entry {
@@ -130,7 +102,7 @@ impl Project {
         }
         let text = std::fs::read_to_string(&path)
             .with_context(|| format!("cannot read: {}", shown(&path)))?;
-        Ok(Some(notes_markdown(&without_comments(&text))).filter(|text| !text.is_empty()))
+        Ok(Some(notes_markdown(&text)).filter(|text| !text.is_empty()))
     }
 
     pub fn template_path(&self, name: &str) -> PathBuf {
@@ -181,122 +153,118 @@ pub fn resolve<'a>(entries: &'a [Entry], key: &str) -> Result<(usize, &'a Entry)
 }
 
 fn is_deck(path: &Path) -> bool {
-    std::fs::read_to_string(path)
-        .map(|s| SLIDES_OPEN_RE.is_match(&without_comments(&s)))
-        .unwrap_or(false)
+    std::fs::read_to_string(path).is_ok_and(|s| html::first(&s, "main#slides").is_some())
 }
 
-pub fn without_comments(html: &str) -> String {
-    COMMENT_RE
-        .replace_all(html, |c: &regex::Captures| {
-            c[0].chars()
-                .map(|ch| {
-                    if ch == '\n' {
-                        "\n".to_string()
-                    } else {
-                        " ".repeat(ch.len_utf8())
-                    }
-                })
-                .collect::<String>()
-        })
-        .into_owned()
-}
-
-fn slides_region(deck: &str) -> Result<(usize, usize)> {
-    let deck = &without_comments(deck);
-    let open = SLIDES_OPEN_RE
-        .find(deck)
+fn slides(deck: &str) -> Result<Element> {
+    let main = html::first(deck, "main#slides")
         .ok_or_else(|| anyhow!("{DECK_FILE} has no <main id=\"slides\">"))?;
-    let close = deck[open.end()..]
-        .find(SLIDES_CLOSE)
-        .ok_or_else(|| anyhow!("<main id=\"slides\"> in {DECK_FILE} is not closed"))?;
-    Ok((open.end(), open.end() + close))
+    if !main.closed {
+        bail!("<main id=\"slides\"> in {DECK_FILE} is not closed");
+    }
+    Ok(main)
 }
 
 pub fn transplant_slides(deck: &str, skeleton: &str) -> Result<String> {
-    let (start, end) = slides_region(deck)?;
-    let title = TITLE_RE
-        .captures(&without_comments(deck))
-        .map(|c| c[1].to_string())
-        .unwrap_or_default();
-    let mut fresh = skeleton.replace("{{title}}", &title);
-    let (fresh_start, fresh_end) = slides_region(&fresh)?;
-    fresh.replace_range(fresh_start..fresh_end, &deck[start..end]);
-    Ok(fresh)
+    let main = slides(deck)?;
+    let title = html::first(deck, "title").map_or("", |title| &deck[title.inner]);
+    let fresh = skeleton.replace("{{title}}", title);
+    slides(&fresh)?;
+    Ok(html::set_inner_html(
+        &fresh,
+        "main#slides",
+        &deck[main.inner],
+    ))
 }
 
 pub fn parse_entries(deck: &str) -> Result<Vec<Entry>> {
-    let (start, end) = slides_region(deck)?;
-    let visible = without_comments(deck);
-    Ok(IFRAME_RE
-        .captures_iter(&visible[start..end])
-        .map(|c| {
-            let whole = c.get(0).unwrap();
-            Entry {
-                src: c[1].to_string(),
-                start: start + whole.start(),
-                end: start + whole.end(),
-            }
+    slides(deck)?;
+    Ok(html::select(deck, "main#slides iframe")
+        .into_iter()
+        .filter_map(|element| {
+            let src = element.attr("src").filter(|src| !src.is_empty())?;
+            Some(Entry {
+                src: src.to_string(),
+                outer: element.outer,
+            })
         })
         .collect())
 }
 
 pub fn remove_entry(deck: &mut String, entry: &Entry) -> String {
-    let tag = deck[entry.start..entry.end].to_string();
-    let line_start = deck[..entry.start].rfind('\n').map_or(0, |i| i + 1);
-    let line_end = deck[entry.end..]
-        .find('\n')
-        .map_or(deck.len(), |i| entry.end + i + 1);
-    let alone = deck[line_start..entry.start].trim().is_empty()
-        && deck[entry.end..line_end].trim().is_empty();
-    if alone {
-        deck.replace_range(line_start..line_end, "");
-    } else {
-        deck.replace_range(entry.start..entry.end, "");
-    }
+    let tag = deck[entry.outer.clone()].to_string();
+    remove_line(deck, entry.outer.clone());
     tag
+}
+
+fn remove_line(text: &mut String, Range { start, end }: Range<usize>) {
+    let line_start = line_start(text, start);
+    let line_end = text[end..].find('\n').map_or(text.len(), |i| end + i + 1);
+    match text[line_start..start].trim().is_empty() && text[end..line_end].trim().is_empty() {
+        true => text.replace_range(line_start..line_end, ""),
+        false => text.replace_range(start..end, ""),
+    }
 }
 
 pub fn place_entry(deck: &mut String, tag: &str, placement: Placement) -> Result<()> {
     match placement {
         Placement::Before(target) => {
-            let line_start = deck[..target.start].rfind('\n').map_or(0, |i| i + 1);
-            let indent = &deck[line_start..target.start];
-            if indent.trim().is_empty() {
-                let text = format!("{indent}{tag}\n");
-                deck.insert_str(line_start, &text);
-            } else {
-                deck.insert_str(target.start, tag);
+            let start = target.outer.start;
+            let line_start = line_start(deck, start);
+            match indent(deck, start) {
+                Some(indent) => deck.insert_str(line_start, &format!("{indent}{tag}\n")),
+                None => deck.insert_str(start, tag),
             }
         }
         Placement::After(target) => {
-            let line_start = deck[..target.start].rfind('\n').map_or(0, |i| i + 1);
-            let indent = &deck[line_start..target.start];
-            let indent = if indent.trim().is_empty() { indent } else { "" };
-            let text = format!("\n{indent}{tag}");
-            let rest = deck[target.end..].lines().next().unwrap_or_default();
-            let at = if without_comments(rest).trim().is_empty() {
-                target.end + rest.len()
-            } else {
-                target.end
+            let end = target.outer.end;
+            let text = format!(
+                "\n{}{tag}",
+                indent(deck, target.outer.start).unwrap_or_default()
+            );
+            let rest = deck[end..].lines().next().unwrap_or_default();
+            let at = match blank(rest) {
+                true => end + rest.len(),
+                false => end,
             };
             deck.insert_str(at, &text);
         }
-        Placement::End => insert_line(deck, tag)?,
+        Placement::End => {
+            let close = slides(deck)?.inner.end;
+            let line_start = line_start(deck, close);
+            let last = parse_entries(deck)?.pop();
+            let indent = last
+                .and_then(|last| indent(deck, last.outer.start))
+                .unwrap_or_default()
+                .to_string();
+            match deck[line_start..close].trim().is_empty() {
+                true => deck.insert_str(line_start, &format!("{indent}{tag}\n")),
+                false => deck.insert_str(close, &format!("{tag}\n")),
+            }
+        }
     }
     Ok(())
 }
 
-fn insert_line(deck: &mut String, line: &str) -> Result<()> {
-    let (_, close) = slides_region(deck)?;
-    let line_start = deck[..close].rfind('\n').map_or(close, |i| i + 1);
-    let at = if deck[line_start..close].trim().is_empty() {
-        line_start
-    } else {
-        close
-    };
-    deck.insert_str(at, &format!("{line}\n"));
-    Ok(())
+fn line_start(text: &str, at: usize) -> usize {
+    text[..at].rfind('\n').map_or(0, |i| i + 1)
+}
+
+fn indent(text: &str, at: usize) -> Option<&str> {
+    Some(&text[line_start(text, at)..at]).filter(|indent| indent.trim().is_empty())
+}
+
+fn blank(mut text: &str) -> bool {
+    loop {
+        text = text.trim_start();
+        match text
+            .strip_prefix("<!--")
+            .and_then(|rest| rest.split_once("-->"))
+        {
+            Some((_, rest)) => text = rest,
+            None => return text.is_empty(),
+        }
+    }
 }
 
 pub fn insert_iframe(deck: &mut String, id: &str, after: Option<&Entry>) -> Result<()> {
@@ -304,17 +272,18 @@ pub fn insert_iframe(deck: &mut String, id: &str, after: Option<&Entry>) -> Resu
     place_entry(deck, &line, after.map_or(Placement::End, Placement::After))
 }
 
-pub fn rename_entries(deck: &mut String, src: &str, id: &str) -> Result<()> {
-    for entry in parse_entries(deck)?.iter().rev().filter(|e| e.src == src) {
-        let tag = deck[entry.start..entry.end]
-            .replacen(src, &format!("{SLIDES_DIR}/{id}.html"), 1)
-            .replace(
-                &format!("title=\"{}\"", entry.id()),
-                &format!("title=\"{id}\""),
-            );
-        deck.replace_range(entry.start..entry.end, &tag);
-    }
-    Ok(())
+pub fn rename_entries(deck: &mut String, entry: &Entry, id: &str) {
+    let old_id = entry.id();
+    *deck = html::edit(deck, "main#slides iframe", |el| {
+        if html::attr(el, "src").as_deref() != Some(entry.src.as_str()) {
+            return Ok(());
+        }
+        if html::attr(el, "title").as_deref() == Some(old_id.as_str()) {
+            el.set_attribute("title", id)?;
+        }
+        el.set_attribute("src", &format!("{SLIDES_DIR}/{id}.html"))?;
+        Ok(())
+    });
 }
 
 fn iframe_line(id: &str) -> String {
@@ -322,7 +291,8 @@ fn iframe_line(id: &str) -> String {
 }
 
 pub fn validate_name(kind: &str, name: &str) -> Result<()> {
-    if NAME_RE.is_match(name) {
+    let allowed = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
+    if name.starts_with(allowed) && name.chars().all(|c| allowed(c) || c == '-') {
         return Ok(());
     }
     Err(usage(format!(
@@ -331,7 +301,8 @@ pub fn validate_name(kind: &str, name: &str) -> Result<()> {
 }
 
 pub fn validate_file_name(kind: &str, name: &str) -> Result<()> {
-    if FILE_NAME_RE.is_match(name) {
+    let allowed = |c: char| c.is_ascii_alphanumeric();
+    if name.starts_with(allowed) && name.chars().all(|c| allowed(c) || "._-".contains(c)) {
         return Ok(());
     }
     Err(usage(format!(
@@ -340,15 +311,15 @@ pub fn validate_file_name(kind: &str, name: &str) -> Result<()> {
 }
 
 pub fn slide_meta(html: &str) -> SlideMeta {
-    let visible = without_comments(html);
-    let layout = slide_sections(&visible).first().map(|classes| {
+    let layout = slide_sections(html).first().map(|classes| {
         classes
             .iter()
             .find_map(|w| w.strip_prefix("layout-"))
             .unwrap_or_default()
             .to_string()
     });
-    let title = HEADING_RE.captures(&visible).map(|c| text_of(&c[2]));
+    let title =
+        html::first(html, "h1, h2, blockquote").map(|heading| html::text(&html[heading.inner]));
     SlideMeta {
         layout: layout.filter(|l| !l.is_empty()),
         title: title.filter(|t| !t.is_empty()),
@@ -356,30 +327,25 @@ pub fn slide_meta(html: &str) -> SlideMeta {
 }
 
 pub fn extract_notes(html: &str) -> Option<(String, String)> {
-    let notes = match NOTES_RE.captures(html)?[1].trim() {
+    let aside = html::first(html, "aside.notes")?;
+    let notes = match html[aside.inner].trim() {
         "" => String::new(),
         notes => format!("{NOTES_HEADER}\n{notes}\n"),
     };
-    Some((NOTES_RE.replace(html, "").into_owned(), notes))
+    let mut rest = html.to_string();
+    remove_line(&mut rest, aside.outer);
+    Some((rest, notes))
 }
 
 pub fn slide_sections(html: &str) -> Vec<Vec<String>> {
-    SECTION_RE
-        .captures_iter(html)
-        .filter_map(|c| CLASS_RE.captures(c.get(1)?.as_str()))
-        .map(|c| c[1].split_whitespace().map(str::to_string).collect())
-        .filter(|classes: &Vec<String>| classes.iter().any(|class| class == "slide"))
+    html::select(html, "section.slide")
+        .iter()
+        .map(|section| section.classes().map(str::to_string).collect())
         .collect()
 }
 
 fn notes_markdown(html: &str) -> String {
-    let text = LIST_ITEM_RE.replace_all(html, "- ");
-    let text = BREAK_RE.replace_all(&text, "\n");
-    let text = decode_entities(&TAG_RE.replace_all(&text, ""));
-    let lines: Vec<String> = text
-        .lines()
-        .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
-        .collect();
+    let lines: Vec<String> = html::lines(html).lines().map(words).collect();
     lines
         .split(|line| line.is_empty())
         .filter(|block| !block.is_empty())
@@ -388,19 +354,8 @@ fn notes_markdown(html: &str) -> String {
         .join("\n\n")
 }
 
-pub fn decode_entities(text: &str) -> String {
-    text.replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&nbsp;", " ")
-        .replace("&amp;", "&")
-}
-
-fn text_of(html: &str) -> String {
-    decode_entities(&TAG_RE.replace_all(html, " "))
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+fn words(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 pub fn html_escape(s: &str) -> String {
@@ -643,10 +598,19 @@ mod tests {
     }
 
     #[test]
+    fn scripts_do_not_close_the_deck() {
+        let deck = String::from(
+            "<main id=\"slides\"><script>'</main><iframe src=\"x.html\">'</script><iframe src='a.html'></iframe><iframe src=b.html></iframe></main>",
+        );
+        assert_eq!(ids(&deck), ["a", "b"]);
+    }
+
+    #[test]
     fn insert_appends_or_follows() {
-        let mut deck = DECK.to_string();
+        let mut deck = String::from(DECK);
         insert_iframe(&mut deck, "c", None).unwrap();
         assert_eq!(ids(&deck), ["a", "b", "c"]);
+        assert!(deck.contains(&format!("<!-- memo -->\n  {}\n</main>", iframe_line("c"))));
         let after = parse_entries(&deck).unwrap().remove(0);
         insert_iframe(&mut deck, "d", Some(&after)).unwrap();
         assert_eq!(ids(&deck), ["a", "d", "b", "c"]);
@@ -654,7 +618,7 @@ mod tests {
 
     #[test]
     fn remove_and_place_restore_the_deck() {
-        let mut deck = DECK.to_string();
+        let mut deck = String::from(DECK);
         let first = parse_entries(&deck).unwrap().remove(0);
         let tag = remove_entry(&mut deck, &first);
         assert_eq!(ids(&deck), ["b"]);
@@ -665,7 +629,9 @@ mod tests {
 
     #[test]
     fn place_handles_entries_sharing_a_line() {
-        let mut deck = "<main id=\"slides\"><iframe src=\"a.html\"></iframe><iframe src=\"b.html\"></iframe></main>".to_string();
+        let mut deck = String::from(
+            "<main id=\"slides\"><iframe src=\"a.html\"></iframe><iframe src=\"b.html\"></iframe></main>",
+        );
         let first = parse_entries(&deck).unwrap().remove(0);
         insert_iframe(&mut deck, "c", Some(&first)).unwrap();
         assert_eq!(ids(&deck), ["a", "c", "b"]);
@@ -678,11 +644,64 @@ mod tests {
             "<iframe src=\"slides/b.html\" title=\"Own\">",
         );
         insert_iframe(&mut deck, "c", None).unwrap();
-        rename_entries(&mut deck, "slides/b.html", "z").unwrap();
-        rename_entries(&mut deck, "slides/c.html", "y").unwrap();
+        let entry = parse_entries(&deck)
+            .unwrap()
+            .into_iter()
+            .find(|e| e.src == "slides/b.html")
+            .unwrap();
+        rename_entries(&mut deck, &entry, "z");
+        let entry = parse_entries(&deck)
+            .unwrap()
+            .into_iter()
+            .find(|e| e.src == "slides/c.html")
+            .unwrap();
+        rename_entries(&mut deck, &entry, "y");
         assert_eq!(ids(&deck), ["a", "z", "y"]);
         assert!(deck.contains("<iframe src=\"slides/z.html\" title=\"Own\">"));
         assert!(deck.contains(&iframe_line("y")));
+    }
+
+    #[test]
+    fn edits_keep_the_rest_of_the_deck() {
+        let deck = "<!DOCTYPE html>\n<html lang=en><head><title>T</title></head>\n<body>\n<main id=slides class='x'>\n  <iframe src='slides/a.html' title=a loading=lazy></iframe>\n  <iframe src=\"slides/b.html\"></iframe>\n</main>\n<script>if (a < b && c) {}</script>\n</body></html>\n";
+        let mut edited = deck.to_string();
+        let first = parse_entries(&edited).unwrap().remove(0);
+        rename_entries(&mut edited, &first, "z");
+        assert_eq!(
+            edited,
+            deck.replace(
+                "src='slides/a.html' title=a",
+                "src=\"slides/z.html\" title=\"z\""
+            )
+        );
+        let mut moved = deck.to_string();
+        let entries = parse_entries(&moved).unwrap();
+        let tag = remove_entry(&mut moved, &entries[1]);
+        let first = parse_entries(&moved).unwrap().remove(0);
+        place_entry(&mut moved, &tag, Placement::Before(&first)).unwrap();
+        assert_eq!(
+            moved,
+            deck.replace(
+                "  <iframe src='slides/a.html' title=a loading=lazy></iframe>\n  <iframe src=\"slides/b.html\"></iframe>",
+                "  <iframe src=\"slides/b.html\"></iframe>\n  <iframe src='slides/a.html' title=a loading=lazy></iframe>"
+            )
+        );
+        let transplanted = transplant_slides(deck, deck).unwrap();
+        assert_eq!(transplanted, deck);
+    }
+
+    #[test]
+    fn rename_matches_sources_with_entities() {
+        let mut deck = String::from(
+            "<main id=\"slides\"><iframe src=\"slides/a&amp;b.html\" title=\"a&amp;b\"></iframe></main>",
+        );
+        let entry = parse_entries(&deck).unwrap().remove(0);
+        assert_eq!(entry.src, "slides/a&b.html");
+        rename_entries(&mut deck, &entry, "c");
+        assert_eq!(
+            deck,
+            "<main id=\"slides\"><iframe src=\"slides/c.html\" title=\"c\"></iframe></main>"
+        );
     }
 
     #[test]
@@ -697,6 +716,10 @@ mod tests {
     #[test]
     fn unclosed_deck_is_an_error() {
         assert!(parse_entries("<main id=\"slides\">").is_err());
+        assert!(
+            parse_entries("<body><main id=\"slides\"><iframe src=\"a.html\"></iframe></body>")
+                .is_err()
+        );
     }
 
     #[test]
@@ -714,6 +737,8 @@ mod tests {
         );
         assert_eq!(meta.layout.as_deref(), Some("new"));
         assert_eq!(meta.title.as_deref(), Some("A B"));
+        let meta = slide_meta("<h1>A &mdash; B&#8212;C &#38; D&nbsp; E</h1>");
+        assert_eq!(meta.title.as_deref(), Some("A \u{2014} B\u{2014}C & D E"));
     }
 
     #[test]
@@ -728,6 +753,41 @@ mod tests {
             format!("{NOTES_HEADER}\n<p>One</p>\r\n\r\n    <p>a &lt; <b>b</b></p>\n")
         );
         assert_eq!(extract_notes(&rest), None);
+    }
+
+    #[test]
+    fn notes_are_found_by_class_and_nesting() {
+        let html = "<!-- <aside class=\"notes\">old</aside> -->\n<aside class=\"extra notes\"><p>a</p><aside>b</aside><p>c</p></aside>\n</section>\n";
+        let (rest, notes) = extract_notes(html).unwrap();
+        assert_eq!(
+            rest,
+            "<!-- <aside class=\"notes\">old</aside> -->\n</section>\n"
+        );
+        assert_eq!(
+            notes,
+            format!("{NOTES_HEADER}\n<p>a</p><aside>b</aside><p>c</p>\n")
+        );
+        assert_eq!(extract_notes(&rest), None);
+    }
+
+    #[test]
+    fn notes_become_plain_text() {
+        let html = format!(
+            "{NOTES_HEADER}\r\n<!-- hidden -->\r\n<p>One &amp; two</p>\r\n<ul><li>a</li><li>b<br>c</li></ul>\r\n"
+        );
+        assert_eq!(notes_markdown(&html), "One & two\n\n- a\n- b\nc");
+        assert_eq!(
+            notes_markdown("<p>a &mdash; b&#8212;c &#38; d</p>"),
+            "a \u{2014} b\u{2014}c & d"
+        );
+    }
+
+    #[test]
+    fn notes_closed_by_their_section_keep_it() {
+        let html = "<section class=\"slide\">\n<aside class=\"notes\">\n<p>n</p>\n</section>\n";
+        let (rest, notes) = extract_notes(html).unwrap();
+        assert_eq!(rest, "<section class=\"slide\">\n</section>\n");
+        assert_eq!(notes, format!("{NOTES_HEADER}\n<p>n</p>\n"));
     }
 
     #[test]
