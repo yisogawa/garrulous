@@ -8,7 +8,8 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use crate::project::{file_stem, file_url, html_escape, shown, write_file};
+use crate::html;
+use crate::project::{file_stem, file_url, shown, write_file};
 
 pub const WIDTH: u32 = 1920;
 pub const HEIGHT: u32 = 1080;
@@ -496,7 +497,7 @@ fn print_document(slides: &[PathBuf]) -> String {
         .map(|slide| {
             format!(
                 "<iframe class=\"page\" src=\"{}\"></iframe>\n",
-                html_escape(&file_url(slide))
+                html::escape(&file_url(slide))
             )
         })
         .collect();

@@ -2,7 +2,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use crate::html::{self, Element};
+use crate::html::{self, Element, Event};
 
 pub const HEADER: &str =
     r#"<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="../system/main.css">"#;
@@ -16,6 +16,10 @@ pub const SYSTEM_DIR: &str = "system";
 pub const PRESET_DIR: &str = "preset";
 pub const TEMPLATES_DIR: &str = "preset/templates";
 pub const STYLE_FILE: &str = "style.css";
+
+const BREAKS: [&str; 11] = [
+    "p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol",
+];
 
 pub struct Project {
     pub root: PathBuf,
@@ -182,7 +186,7 @@ pub fn parse_entries(deck: &str) -> Result<Vec<Entry>> {
     Ok(html::select(deck, "main#slides iframe")
         .into_iter()
         .filter_map(|element| {
-            let src = element.attr("src").filter(|src| !src.is_empty())?;
+            let src = element.attrs.get("src").filter(|src| !src.is_empty())?;
             Some(Entry {
                 src: src.to_string(),
                 outer: element.outer,
@@ -272,18 +276,19 @@ pub fn insert_iframe(deck: &mut String, id: &str, after: Option<&Entry>) -> Resu
     place_entry(deck, &line, after.map_or(Placement::End, Placement::After))
 }
 
-pub fn rename_entries(deck: &mut String, entry: &Entry, id: &str) {
+pub fn rename_entries(deck: &mut String, entry: &Entry, id: &str) -> Result<()> {
     let old_id = entry.id();
-    *deck = html::edit(deck, "main#slides iframe", |el| {
-        if html::attr(el, "src").as_deref() != Some(entry.src.as_str()) {
-            return Ok(());
+    *deck = html::set_attributes(deck, "main#slides iframe", |attrs| {
+        if attrs.get("src") != Some(entry.src.as_str()) {
+            return vec![];
         }
-        if html::attr(el, "title").as_deref() == Some(old_id.as_str()) {
-            el.set_attribute("title", id)?;
+        let mut changes = vec![("src", format!("{SLIDES_DIR}/{id}.html"))];
+        if attrs.get("title") == Some(old_id.as_str()) {
+            changes.push(("title", id.to_string()));
         }
-        el.set_attribute("src", &format!("{SLIDES_DIR}/{id}.html"))?;
-        Ok(())
-    });
+        changes
+    })?;
+    Ok(())
 }
 
 fn iframe_line(id: &str) -> String {
@@ -340,12 +345,22 @@ pub fn extract_notes(html: &str) -> Option<(String, String)> {
 pub fn slide_sections(html: &str) -> Vec<Vec<String>> {
     html::select(html, "section.slide")
         .iter()
-        .map(|section| section.classes().map(str::to_string).collect())
+        .map(|section| section.attrs.classes().map(str::to_string).collect())
         .collect()
 }
 
 fn notes_markdown(html: &str) -> String {
-    let lines: Vec<String> = html::lines(html).lines().map(words).collect();
+    let mut text = String::new();
+    for event in html::events(html) {
+        match event {
+            Event::Open(name) if name == "li" => text.push_str("- "),
+            Event::Open(name) if name == "br" => text.push('\n'),
+            Event::Close(name) if BREAKS.contains(&name.as_str()) => text.push('\n'),
+            Event::Text(t) => text.push_str(&t),
+            _ => {}
+        }
+    }
+    let lines: Vec<String> = text.lines().map(words).collect();
     lines
         .split(|line| line.is_empty())
         .filter(|block| !block.is_empty())
@@ -356,13 +371,6 @@ fn notes_markdown(html: &str) -> String {
 
 fn words(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-pub fn html_escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
 }
 
 pub fn shown(path: &Path) -> String {
@@ -649,13 +657,13 @@ mod tests {
             .into_iter()
             .find(|e| e.src == "slides/b.html")
             .unwrap();
-        rename_entries(&mut deck, &entry, "z");
+        rename_entries(&mut deck, &entry, "z").unwrap();
         let entry = parse_entries(&deck)
             .unwrap()
             .into_iter()
             .find(|e| e.src == "slides/c.html")
             .unwrap();
-        rename_entries(&mut deck, &entry, "y");
+        rename_entries(&mut deck, &entry, "y").unwrap();
         assert_eq!(ids(&deck), ["a", "z", "y"]);
         assert!(deck.contains("<iframe src=\"slides/z.html\" title=\"Own\">"));
         assert!(deck.contains(&iframe_line("y")));
@@ -666,7 +674,7 @@ mod tests {
         let deck = "<!DOCTYPE html>\n<html lang=en><head><title>T</title></head>\n<body>\n<main id=slides class='x'>\n  <iframe src='slides/a.html' title=a loading=lazy></iframe>\n  <iframe src=\"slides/b.html\"></iframe>\n</main>\n<script>if (a < b && c) {}</script>\n</body></html>\n";
         let mut edited = deck.to_string();
         let first = parse_entries(&edited).unwrap().remove(0);
-        rename_entries(&mut edited, &first, "z");
+        rename_entries(&mut edited, &first, "z").unwrap();
         assert_eq!(
             edited,
             deck.replace(
@@ -697,7 +705,7 @@ mod tests {
         );
         let entry = parse_entries(&deck).unwrap().remove(0);
         assert_eq!(entry.src, "slides/a&b.html");
-        rename_entries(&mut deck, &entry, "c");
+        rename_entries(&mut deck, &entry, "c").unwrap();
         assert_eq!(
             deck,
             "<main id=\"slides\"><iframe src=\"slides/c.html\" title=\"c\"></iframe></main>"

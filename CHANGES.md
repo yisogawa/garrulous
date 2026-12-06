@@ -1,5 +1,9 @@
 # Changes
 
+## Unreleased
+
+- Fix HTML in decks, slides and notes being misread in some cases, such as markup in comments or scripts, unquoted attributes and character references.
+
 ## 0.3.0
 
 - Move speaker notes from slides to optional files, `notes/<id>.html`. `update` moves existing notes and deletes notes in templates.

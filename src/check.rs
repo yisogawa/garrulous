@@ -236,7 +236,7 @@ fn defined_classes(project: &Project) -> BTreeSet<String> {
 fn missing_images(html: &str, exists: impl Fn(&str) -> bool) -> Vec<String> {
     html::select(html, "img")
         .iter()
-        .filter_map(|img| img.attr("src"))
+        .filter_map(|img| img.attrs.get("src"))
         .map(|src| src.trim().to_string())
         .filter(|src| {
             let local = src.split(['?', '#']).next().unwrap_or_default();
@@ -253,7 +253,7 @@ fn undefined_classes(html: &str, defined: &BTreeSet<String>) -> BTreeSet<String>
     let elements = html::select(html, "[class]");
     elements
         .iter()
-        .flat_map(|element| element.classes())
+        .flat_map(|element| element.attrs.classes())
         .filter(|class| !["slide", "bleed"].contains(class))
         .filter(|class| !class.starts_with("layout-") && !class.starts_with("language-"))
         .filter(|class| !defined.contains(*class) && !local.contains(*class))

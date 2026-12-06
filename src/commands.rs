@@ -4,12 +4,13 @@ use std::path::{Path, PathBuf};
 
 use crate::browser::{self, ImageFormat, Session};
 use crate::check::{self, Severity};
+use crate::html;
 use crate::preset::{self, Origin};
 use crate::project::{
     self, ASSETS_DIR, DECK_FILE, Entry, NOTES_DIR, PRESET_DIR, Placement, Project, SLIDES_DIR,
-    SYSTEM_DIR, TEMPLATES_DIR, create_dir, extract_notes, html_escape, html_stems, insert_iframe,
-    notes_file, refuse_links, remove_file, shown, slide_meta, usage, validate_file_name,
-    validate_name, write_file,
+    SYSTEM_DIR, TEMPLATES_DIR, create_dir, extract_notes, html_stems, insert_iframe, notes_file,
+    refuse_links, remove_file, shown, slide_meta, usage, validate_file_name, validate_name,
+    write_file,
 };
 use crate::skeleton::{self, FileSet};
 
@@ -52,7 +53,7 @@ pub fn init(dir: &Path, title: Option<String>, preset_name: &str) -> Result<Outp
         files.insert(Path::new(PRESET_DIR).join(rel), contents.clone());
     }
 
-    let mut deck = text_of(&files, DECK_FILE)?.replace("{{title}}", &html_escape(&title));
+    let mut deck = text_of(&files, DECK_FILE)?.replace("{{title}}", &html::escape(&title));
     if let Some(title_template) = preset.files.get(Path::new("templates/title.html")) {
         files.insert(
             format!("{SLIDES_DIR}/title.html").into(),
@@ -448,7 +449,7 @@ pub fn rename_slide(project: &Project, id: &str, new_id: &str) -> Result<Output>
             notes_file(new_id)
         )));
     }
-    project::rename_entries(&mut deck, entry, new_id);
+    project::rename_entries(&mut deck, entry, new_id)?;
     let mut moves = vec![];
     if moves_file {
         moves.push((old_path, new_path));

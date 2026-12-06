@@ -1,34 +1,38 @@
-use html_escape::decode_html_entities;
-use lol_html::html_content::{ContentType, Element as Tag};
-use lol_html::{HandlerResult, HtmlRewriter, Settings, doc_text, element, end_tag};
+use anyhow::Result;
+use html_escape::{decode_html_entities, encode_double_quoted_attribute};
+use lol_html::errors::RewritingError;
+use lol_html::html_content::{ContentType, TextType};
+use lol_html::{HtmlRewriter, Settings, doc_text, element, end_tag};
 use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
 
-const BREAKS: &str = "p, div, li, h1, h2, h3, h4, h5, h6, ul, ol";
+pub struct Attrs(Vec<(String, String)>);
 
-pub struct Element {
-    attrs: Vec<(String, String)>,
-    pub outer: Range<usize>,
-    pub inner: Range<usize>,
-    pub closed: bool,
-}
-
-impl Element {
-    pub fn attr(&self, name: &str) -> Option<&str> {
-        self.attrs
+impl Attrs {
+    pub fn get(&self, name: &str) -> Option<&str> {
+        self.0
             .iter()
             .find(|(n, _)| n == name)
             .map(|(_, v)| v.as_str())
     }
 
     pub fn classes(&self) -> impl Iterator<Item = &str> {
-        self.attr("class").unwrap_or_default().split_whitespace()
+        self.get("class").unwrap_or_default().split_whitespace()
     }
 }
 
-pub fn attr(tag: &Tag, name: &str) -> Option<String> {
-    tag.get_attribute(name).map(|value| decode(&value))
+pub struct Element {
+    pub attrs: Attrs,
+    pub outer: Range<usize>,
+    pub inner: Range<usize>,
+    pub closed: bool,
+}
+
+pub enum Event {
+    Open(String),
+    Close(String),
+    Text(String),
 }
 
 pub fn select(html: &str, selector: &str) -> Vec<Element> {
@@ -39,11 +43,7 @@ pub fn select(html: &str, selector: &str) -> Vec<Element> {
         let end = if open { html.len() } else { start.end };
         let i = found.borrow().len();
         found.borrow_mut().push(Element {
-            attrs: el
-                .attributes()
-                .iter()
-                .map(|a| (a.name(), decode(&a.value())))
-                .collect(),
+            attrs: attrs(el),
             outer: start.start..end,
             inner: start.end..end,
             closed: !open,
@@ -62,11 +62,11 @@ pub fn select(html: &str, selector: &str) -> Vec<Element> {
         }
         Ok(())
     });
-    rewrite(
+    infallible(rewrite(
         html,
         Settings::new().append_element_content_handler(handler),
         |_| {},
-    );
+    ));
     found.take()
 }
 
@@ -74,77 +74,112 @@ pub fn first(html: &str, selector: &str) -> Option<Element> {
     select(html, selector).into_iter().next()
 }
 
-pub fn edit(html: &str, selector: &str, mut f: impl FnMut(&mut Tag) -> HandlerResult) -> String {
+pub fn set_attributes(
+    html: &str,
+    selector: &str,
+    mut f: impl FnMut(&Attrs) -> Vec<(&'static str, String)>,
+) -> Result<String> {
     let mut out = vec![];
     rewrite(
         html,
-        Settings::new().append_element_content_handler(element!(selector, |el| f(el))),
-        |chunk| out.extend_from_slice(chunk),
-    );
-    String::from_utf8(out).expect("lol_html writes UTF-8 for UTF-8 input")
-}
-
-pub fn set_inner_html(html: &str, selector: &str, content: &str) -> String {
-    edit(html, selector, |el| {
-        el.set_inner_content(content, ContentType::Html);
-        Ok(())
-    })
-}
-
-pub fn text(html: &str) -> String {
-    let mut text = String::new();
-    rewrite(
-        html,
-        Settings::new().append_document_content_handler(doc_text!(|t| {
-            text.push_str(t.as_str());
-            if t.last_in_text_node() {
-                text.push(' ');
+        Settings::new().append_element_content_handler(element!(selector, |el| {
+            for (name, value) in f(&attrs(el)) {
+                el.set_attribute(name, &value)?;
             }
             Ok(())
         })),
+        |chunk| out.extend_from_slice(chunk),
+    )?;
+    Ok(utf8(out))
+}
+
+pub fn set_inner_html(html: &str, selector: &str, content: &str) -> String {
+    let mut out = vec![];
+    infallible(rewrite(
+        html,
+        Settings::new().append_element_content_handler(element!(selector, |el| {
+            el.set_inner_content(content, ContentType::Html);
+            Ok(())
+        })),
+        |chunk| out.extend_from_slice(chunk),
+    ));
+    utf8(out)
+}
+
+pub fn events(html: &str) -> Vec<Event> {
+    let events = Rc::new(RefCell::new(vec![]));
+    let mut text = String::new();
+    infallible(rewrite(
+        html,
+        Settings::new()
+            .append_element_content_handler(element!("*", |el| {
+                let name = el.tag_name();
+                events.borrow_mut().push(Event::Open(name.clone()));
+                if el.can_have_content() {
+                    let events = events.clone();
+                    el.on_end_tag(end_tag!(move |_| {
+                        events.borrow_mut().push(Event::Close(name.clone()));
+                        Ok(())
+                    }))?;
+                }
+                Ok(())
+            }))
+            .append_document_content_handler(doc_text!(|t| {
+                if matches!(t.text_type(), TextType::Data | TextType::RCData) {
+                    text.push_str(t.as_str());
+                }
+                if t.last_in_text_node() && !text.is_empty() {
+                    events
+                        .borrow_mut()
+                        .push(Event::Text(decode(&std::mem::take(&mut text))));
+                }
+                Ok(())
+            })),
         |_| {},
-    );
-    decode(&text)
+    ));
+    events.take()
+}
+
+pub fn text(html: &str) -> String {
+    let texts: Vec<String> = events(html)
+        .into_iter()
+        .filter_map(|event| match event {
+            Event::Text(text) => Some(text),
+            _ => None,
+        })
+        .collect();
+    texts
+        .join(" ")
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
 }
 
-pub fn lines(html: &str) -> String {
-    let text = Rc::new(RefCell::new(String::new()));
-    rewrite(
-        html,
-        Settings::new()
-            .append_element_content_handler(element!("li", |_| {
-                text.borrow_mut().push_str("- ");
-                Ok(())
-            }))
-            .append_element_content_handler(element!("br", |_| {
-                text.borrow_mut().push('\n');
-                Ok(())
-            }))
-            .append_element_content_handler(element!(BREAKS, |el| {
-                let text = text.clone();
-                el.on_end_tag(end_tag!(move |_| {
-                    text.borrow_mut().push('\n');
-                    Ok(())
-                }))
-            }))
-            .append_document_content_handler(doc_text!(|t| {
-                text.borrow_mut().push_str(t.as_str());
-                Ok(())
-            })),
-        |_| {},
-    );
-    decode(&text.take())
+pub fn escape(text: &str) -> String {
+    encode_double_quoted_attribute(text).into_owned()
 }
 
-fn rewrite(html: &str, settings: Settings, sink: impl FnMut(&[u8])) {
+fn attrs(el: &lol_html::html_content::Element) -> Attrs {
+    Attrs(
+        el.attributes()
+            .iter()
+            .map(|a| (a.name(), decode(&a.value())))
+            .collect(),
+    )
+}
+
+fn rewrite(html: &str, settings: Settings, sink: impl FnMut(&[u8])) -> Result<(), RewritingError> {
     let mut rewriter = HtmlRewriter::new(settings.with_strict(false), sink);
-    rewriter
-        .write(html.as_bytes())
-        .and_then(|()| rewriter.end())
-        .expect("lol_html does not fail without strict mode or a memory limit");
+    rewriter.write(html.as_bytes())?;
+    rewriter.end()
+}
+
+fn infallible(result: Result<(), RewritingError>) {
+    result.expect("handlers that cannot fail run without strict mode or a memory limit");
+}
+
+fn utf8(bytes: Vec<u8>) -> String {
+    String::from_utf8(bytes).expect("lol_html writes UTF-8 for UTF-8 input")
 }
 
 fn decode(text: &str) -> String {
@@ -186,12 +221,10 @@ mod tests {
     fn attributes_are_decoded_and_rewritten_in_place() {
         let html = "<img src=a%20b.png alt='x &amp; y &mdash; &#8212;'>\r\n<iframe src='a.html' title=a data-x = 1 ></iframe>";
         let img = first(html, "img").unwrap();
-        assert_eq!(img.attr("alt"), Some("x & y \u{2014} \u{2014}"));
-        assert_eq!(img.attr("src"), Some("a%20b.png"));
-        let edited = edit(html, "iframe", |el| {
-            el.set_attribute("title", "b \"c\"")?;
-            Ok(())
-        });
+        assert_eq!(img.attrs.get("alt"), Some("x & y \u{2014} \u{2014}"));
+        assert_eq!(img.attrs.get("src"), Some("a%20b.png"));
+        let edited =
+            set_attributes(html, "iframe", |_| vec![("title", "b \"c\"".to_string())]).unwrap();
         assert_eq!(
             edited,
             html.replace(
@@ -204,7 +237,7 @@ mod tests {
     #[test]
     fn esi_tags_are_plain_markup() {
         let html = "<esi:include src=\"x\"/><p>a</p>";
-        assert_eq!(edit(html, "p", |_| Ok(())), html);
+        assert_eq!(set_attributes(html, "p", |_| vec![]).unwrap(), html);
     }
 
     #[test]
@@ -216,5 +249,19 @@ mod tests {
             text("X&nbsp; Y &mdash; &#8212; &#38;"),
             "X Y \u{2014} \u{2014} &"
         );
+        assert_eq!(text("<style>.a{}</style>A<script>b</script> C"), "A C");
+    }
+
+    #[test]
+    fn events_follow_the_document() {
+        let found: Vec<String> = events("<ul><li>a &amp; b<br></ul>")
+            .into_iter()
+            .map(|event| match event {
+                Event::Open(name) => format!("+{name}"),
+                Event::Close(name) => format!("-{name}"),
+                Event::Text(text) => text,
+            })
+            .collect();
+        assert_eq!(found, ["+ul", "+li", "a & b", "+br", "-li", "-ul"]);
     }
 }
