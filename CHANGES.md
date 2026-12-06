@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.3.1
 
 - Fix HTML in decks, slides and notes being misread in some cases, such as markup in comments or scripts, unquoted attributes and character references.
 
